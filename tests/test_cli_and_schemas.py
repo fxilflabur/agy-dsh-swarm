@@ -145,6 +145,18 @@ class TestCliAndSchemas(unittest.TestCase):
 
     def test_packaging_includes_agent_definitions_and_sidecar_bin(self):
         root = Path(__file__).resolve().parent.parent
+        backend_probe = subprocess.run(
+            [sys.executable, "-c", "import setuptools.build_meta"],
+            capture_output=True,
+            text=True,
+        )
+        if backend_probe.returncode != 0:
+            self.skipTest(
+                "The setuptools build backend is not importable in "
+                f"{sys.executable}, so this distribution cannot be built here. "
+                "Install the project build requirement with "
+                "`python3 -m pip install 'setuptools>=77.0'` and re-run this test."
+            )
         with tempfile.TemporaryDirectory() as temp_dir:
             temp = Path(temp_dir)
             source = temp / "source"
@@ -174,7 +186,7 @@ class TestCliAndSchemas(unittest.TestCase):
             except subprocess.CalledProcessError as exc:
                 self.fail(
                     "Source distribution build failed. Install the project build requirement "
-                    "with `python3 -m pip install 'setuptools>=68.0'` and retry.\n"
+                    "with `python3 -m pip install 'setuptools>=77.0'` and retry.\n"
                     f"{exc.stderr}"
                 )
             archives = list(output_dir.glob("*.tar.gz"))
