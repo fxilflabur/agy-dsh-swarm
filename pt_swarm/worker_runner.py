@@ -472,8 +472,7 @@ class WorkerProcessManager:
                 "workspace": str(work_dir),
                 "note": (
                     "Set POLYTOKEN_WORKER_CMD or POLYTOKEN_BIN to auto-launch CLI worker "
-                    "processes, or make sure `polytoken` is on this server's PATH -- a "
-                    "declared `pass_env:` replaces the default HOME/PATH/LANG/TMPDIR set."
+                    "processes, or make sure `polytoken` is on this daemon's PATH."
                 ),
             }
 
@@ -530,18 +529,9 @@ class WorkerProcessManager:
                     output = ""
                 hint = ""
                 if "config load failed" in output or "is not set" in output:
-                    try:
-                        from .env_vars import referenced_env_names
-                        missing = referenced_env_names()
-                    except Exception:
-                        missing = []
                     hint = (
                         "The worker's `polytoken` could not load its config: the env vars "
-                        "it references are missing. Declare them under this server's "
-                        "`pass_env:`"
-                        + (f" ({', '.join(missing)})" if missing else "")
-                        + "; workers inherit the child's environment. "
-                        "`python3 -m pt_swarm.env_vars` prints that block for this machine."
+                        "its config references must be present in this daemon's environment."
                     )
                 return {
                     "spawned": False,

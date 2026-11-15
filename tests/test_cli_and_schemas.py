@@ -1,6 +1,6 @@
 """
-Additional unit tests for CLI viewer, tool schemas parity, MCP error paths,
-SwarmToolHandlers lifecycle actions, and WorkspaceManager modes.
+Additional unit tests for the CLI viewer, tool schema parity, SwarmToolHandlers
+lifecycle actions, packaging contents, and WorkspaceManager modes.
 """
 
 import io
@@ -14,9 +14,8 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from pt_swarm import cli, mcp_server
+from pt_swarm import cli, tool_defs
 from pt_swarm.board_manager import BoardManager
-from pt_swarm.harness_adapter import PolytokenSwarmAdapter
 from pt_swarm.swarm_tools import SwarmToolHandlers
 from pt_swarm.workspace_manager import WorkspaceManager
 
@@ -50,18 +49,18 @@ class TestCliAndSchemas(unittest.TestCase):
                 cli.main()
         self.assertIn("@parser start work", out2.getvalue())
 
-    def test_tool_schemas_match_mcp_server_tools(self):
+    def test_tool_schemas_match_tool_defs(self):
         schemas_dir = Path(__file__).resolve().parent.parent / "pt_swarm" / "tool_schemas"
-        mcp_by_name = {t["name"]: t for t in mcp_server.TOOLS}
+        tools_by_name = {t["name"]: t for t in tool_defs.TOOLS}
         self.assertEqual(
-            set(mcp_by_name.keys()),
+            set(tools_by_name.keys()),
             {"swarm", "post_message", "read_board", "swarm_wait"},
         )
-        for name, mcp_tool in mcp_by_name.items():
+        for name, tool in tools_by_name.items():
             schema_file = schemas_dir / f"{name}.json"
             self.assertTrue(schema_file.exists(), f"Missing schema file {schema_file}")
             schema_data = json.loads(schema_file.read_text(encoding="utf-8"))
-            self.assertEqual(schema_data, {"title": name, **mcp_tool["inputSchema"]})
+            self.assertEqual(tool["inputSchema"], {"title": name, **schema_data})
 
     def test_swarm_title_models_model_and_channel_ops(self):
         t_res = self.tools.handle_swarm(action="title", title="New Title")
@@ -108,42 +107,7 @@ class TestCliAndSchemas(unittest.TestCase):
         self.assertEqual([m["name"] for m in res["models"]], ["default"])
         self.assertIn("note", res)
 
-    def test_initialize_negotiates_protocol_version(self):
-        out = io.StringIO()
-        with patch("sys.stdout", out):
-            mcp_server.handle_rpc_request(
-                self.tools,
-                {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18"}},
-            )
-            mcp_server.handle_rpc_request(
-                self.tools,
-                {"jsonrpc": "2.0", "id": 2, "method": "initialize", "params": {"protocolVersion": "2099-01-01"}},
-            )
-        resps = [json.loads(line) for line in out.getvalue().splitlines() if line]
-        self.assertEqual(resps[0]["result"]["protocolVersion"], "2025-06-18")
-        self.assertEqual(resps[1]["result"]["protocolVersion"], "2024-11-05")
-
-    def test_mcp_server_ping_and_error_responses(self):
-        out_buf = io.StringIO()
-        with patch("sys.stdout", out_buf):
-            mcp_server.handle_rpc_request(self.tools, {"jsonrpc": "2.0", "id": 1, "method": "ping"})
-            mcp_server.handle_rpc_request(self.tools, {"jsonrpc": "2.0", "id": 2, "method": "unknown/method"})
-            mcp_server.handle_rpc_request(
-                self.tools,
-                {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "no_such_tool", "arguments": {}}},
-            )
-            mcp_server.handle_rpc_request(
-                self.tools,
-                {"jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": {"name": "swarm", "arguments": {"action": "kill"}}},
-            )
-
-        resps = [json.loads(line) for line in out_buf.getvalue().splitlines() if line]
-        self.assertEqual(resps[0]["result"], {})
-        self.assertEqual(resps[1]["error"]["code"], -32601)
-        self.assertEqual(resps[2]["error"]["code"], -32601)
-        self.assertTrue(resps[3]["result"]["isError"])
-
-    def test_packaging_includes_agent_definitions_and_sidecar_bin(self):
+    def test_packaging_includes_sidecar_bin(self):
         root = Path(__file__).resolve().parent.parent
         backend_probe = subprocess.run(
             [sys.executable, "-c", "import setuptools.build_meta"],
@@ -208,7 +172,6 @@ class TestCliAndSchemas(unittest.TestCase):
             "skills/native_swarm/SKILL.md",
             "skills/swarm_monitor/SKILL.md",
             "skills/swarm_narrator/SKILL.md",
-            ".polytoken/config.example.yaml",
             "schemas/board_jsonl.md",
             "schemas/members_json.md",
             "schemas/view_json.md",
@@ -222,18 +185,10 @@ class TestCliAndSchemas(unittest.TestCase):
         )
         missing = [f"{top}/{path}" for path in required if f"{top}/{path}" not in shipped]
         self.assertEqual(missing, [], f"Source distribution is missing required files: {missing}")
-        self.assertIn(f"{top}/.polytoken/config.example.yaml", archive_text)
         self.assertNotIn(f"{top}/.polytoken/config.yaml", shipped)
         self.assertNotIn(f"{top}/.polytoken/hooks.json", shipped)
         self.assertNotIn(b"sentinel-local-config", b"".join(archive_text.values()))
         self.assertNotIn(b"sentinel-local-hooks", b"".join(archive_text.values()))
-
-        adapter = PolytokenSwarmAdapter(workspace_path=str(self.test_dir))
-        for role in ("coordinator", "worker", "verifier", "monitor", "narrator"):
-            prompt = adapter.load_system_prompt(role)
-            self.assertTrue(prompt, f"Empty prompt for {role}")
-            if role == "worker":
-                self.assertIn('caller="', prompt)
 
         pkg = json.loads((root / "package.json").read_text(encoding="utf-8"))
         self.assertEqual(pkg.get("bin", {}).get("pt-swarm-ui"), "./sidecar_ui/main.mjs")

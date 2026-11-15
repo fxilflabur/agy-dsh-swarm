@@ -6,7 +6,7 @@ Comprehensive unit and integration tests for pt-swarm:
 - Channel lifecycle (create, subscribe, unsubscribe, archive, visibility, @#channel)
 - Sharded spawning (n & tasks), group kill, and WorkerProcessManager integration
 - Concurrent thread/process writes & atomic members.json persistence
-- MCP Server JSON-RPC 2.0 round-trip verification
+- Tool-boundary rejection of malformed calls
 """
 
 import io
@@ -20,9 +20,9 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from pt_swarm import mcp_server
 from pt_swarm.board_manager import BoardManager
 from pt_swarm.swarm_tools import SwarmToolHandlers
+from pt_swarm.tool_defs import validate_tool_arguments
 from pt_swarm.worker_runner import WorkerProcessManager
 
 
@@ -171,35 +171,16 @@ class TestBoardManagerCompatibility(unittest.TestCase):
 
         self.assertIn("Woken by new board message(s) #9", wait_result.get("out", ""))
 
-    def test_mcp_server_jsonrpc_roundtrip(self):
-        out_buf = io.StringIO()
-        with patch("sys.stdout", out_buf):
-            mcp_server.handle_rpc_request(
-                self.tools, {"jsonrpc": "2.0", "id": 1, "method": "initialize"}
-            )
-            mcp_server.handle_rpc_request(
-                self.tools, {"jsonrpc": "2.0", "id": 2, "method": "tools/list"}
-            )
-            mcp_server.handle_rpc_request(
-                self.tools,
-                {
-                    "jsonrpc": "2.0",
-                    "id": 3,
-                    "method": "tools/call",
-                    "params": {
-                        "name": "swarm",
-                        "arguments": {"action": "status"},
-                    },
-                },
-            )
-
-        lines = [json.loads(line) for line in out_buf.getvalue().splitlines() if line]
-        self.assertEqual(len(lines), 3)
-        self.assertEqual(lines[0]["id"], 1)
-        self.assertEqual(len(lines[1]["result"]["tools"]), 4)
-        status_payload = json.loads(lines[2]["result"]["content"][0]["text"])
-        self.assertEqual(status_payload["status"], "ok")
-        self.assertIn("coordinator", status_payload["roster"])
+    def test_unknown_arguments_are_rejected_and_do_not_override_caller(self):
+        # SwarmToolHandlers is the single dispatch boundary: an unknown keyword
+        # such as `agent` must be rejected rather than silently overriding the
+        # caller's identity or advancing its read cursor.
+        before_cursor = self.bm.read_members()["members"]["coordinator"]["last_read_seq"]
+        res = self.tools.handle_read_board(caller="coordinator", agent="w1")
+        self.assertIn("error", res)
+        self.assertEqual(
+            self.bm.read_members()["members"]["coordinator"]["last_read_seq"], before_cursor
+        )
 
     def test_channel_read_does_not_mark_other_channels_read(self):
         self.tools.handle_swarm(action="channel", op="create", channel="backend", topic="API")
@@ -290,29 +271,15 @@ class TestBoardManagerCompatibility(unittest.TestCase):
         reuse = self.tools.handle_swarm(action="add", name="worker_x", brief="Task 3")
         self.assertIn("error", reuse)
 
-    def test_n_zero_rejected_and_unknown_mcp_args_rejected_without_mutation(self):
+    def test_n_zero_rejected_and_unknown_args_rejected_without_mutation(self):
         res_n0 = self.tools.handle_swarm(action="add", name="bad", brief="Nope", n=0)
         self.assertIn("error", res_n0)
 
         before_board = self.bm.board_file.read_text(encoding="utf-8")
         before_cursor = self.bm.read_members()["members"]["coordinator"]["last_read_seq"]
-        out_buf = io.StringIO()
-        with patch("sys.stdout", out_buf):
-            mcp_server.handle_rpc_request(
-                self.tools,
-                {
-                    "jsonrpc": "2.0",
-                    "id": 10,
-                    "method": "tools/call",
-                    "params": {
-                        "name": "post_message",
-                        "arguments": {"text": "hello", "unexpected_arg": 123},
-                    },
-                },
-            )
-        resp = json.loads(out_buf.getvalue().splitlines()[0])
-        self.assertEqual(resp["error"]["code"], -32602)
-        self.assertEqual(resp["error"]["message"], "Invalid params")
+        self.assertFalse(
+            validate_tool_arguments("post_message", {"text": "hello", "unexpected_arg": 123})
+        )
         self.assertEqual(self.bm.board_file.read_text(encoding="utf-8"), before_board)
         self.assertEqual(
             self.bm.read_members()["members"]["coordinator"]["last_read_seq"], before_cursor
@@ -333,6 +300,28 @@ class TestBoardManagerCompatibility(unittest.TestCase):
             self.bm.wait_for_event("verifier", since_seq=8, mentions_only=False, timeout=0.01)
         self.assertEqual(recorded[0], "anything")
         self.assertEqual(recorded[-1], "working")
+
+    def test_member_name_traversal_is_rejected_at_tool_boundary(self):
+        res = self.tools.handle_swarm(action="add", name="../../escape")
+        self.assertIn("error", res)
+        self.assertFalse((self.test_dir.parent / "escape").exists())
+
+    def test_tasks_and_n_must_agree_and_count_is_bounded(self):
+        mismatch = self.tools.handle_swarm(action="add", name="grp", tasks=["a", "b"], n=5)
+        oversized = self.tools.handle_swarm(action="add", name="huge", n=10001)
+        self.assertIn("error", mismatch)
+        self.assertIn("error", oversized)
+
+    def test_mutating_title_and_model_require_values(self):
+        title = self.tools.handle_swarm(action="title")
+        model = self.tools.handle_swarm(action="model", name="coordinator")
+        self.assertIn("error", title)
+        self.assertIn("error", model)
+
+    def test_invalid_channel_post_is_rejected(self):
+        self.tools.handle_swarm(action="channel", op="create", channel="backend")
+        res = self.tools.handle_post_message(text="x", channel="Main")
+        self.assertIn("error", res)
 
 
 class TestBoardManagerReviewRegressions(unittest.TestCase):

@@ -1,6 +1,6 @@
 """
-TDD regression tests for PolytokenSwarmAdapter, WorkerProcessManager,
-WorkspaceManager, and SwarmStallMonitor.
+TDD regression tests for WorkerProcessManager, WorkspaceManager,
+and SwarmStallMonitor.
 """
 
 import io
@@ -17,7 +17,6 @@ from pathlib import Path
 from unittest.mock import patch
 
 from pt_swarm.board_manager import BoardManager
-from pt_swarm.harness_adapter import PolytokenSwarmAdapter
 from pt_swarm.stall_monitor import SwarmStallMonitor
 from pt_swarm.worker_runner import WorkerProcessManager
 from pt_swarm.workspace_manager import WorkspaceManager
@@ -115,8 +114,8 @@ class TestWorkerProcessManager(unittest.TestCase):
         self.assertTrue(mgr.is_running("doomed") is False)
 
     def test_spawn_reports_a_config_load_failure_hint(self):
-        # A cleared MCP child environment cannot load a polytoken config that
-        # references provider env vars; the failure should name the fix.
+        # A worker whose polytoken config references provider env vars that the
+        # daemon's environment lacks dies on startup; the hint names the cause.
         script = (
             "print('Error: config load failed: env var $TEST_PROVIDER_KEY referenced "
             "in config.yaml is not set'); raise SystemExit(1)"
@@ -129,7 +128,9 @@ class TestWorkerProcessManager(unittest.TestCase):
         )
         res = mgr.spawn_or_wake(name="codeless", prompt_text="work", brief_seq=1)
         self.assertFalse(res["spawned"])
-        self.assertIn("pass_env", res["hint"])
+        self.assertNotIn("pass_env", res["hint"])
+        self.assertIn("daemon's environment", res["hint"])
+        self.assertIn("could not load its config", res["hint"])
 
     def test_prompt_is_substituted_into_worker_command(self):
         out = self.test_dir / "prompt.txt"
@@ -203,51 +204,6 @@ class TestWorkerProcessManager(unittest.TestCase):
         finally:
             sleeper.kill()
             sleeper.wait()
-
-
-class TestPolytokenSwarmAdapter(unittest.TestCase):
-    def setUp(self):
-        self.test_dir = Path(tempfile.mkdtemp())
-
-    def tearDown(self):
-        shutil.rmtree(self.test_dir, ignore_errors=True)
-
-    def test_missing_role_prompt_is_rejected(self):
-        adapter = PolytokenSwarmAdapter(workspace_path=str(self.test_dir))
-        with patch("pt_swarm.harness_adapter.Path.read_text", side_effect=OSError("unreadable")):
-            with self.assertRaisesRegex(RuntimeError, "role prompt"):
-                adapter.load_system_prompt("worker")
-
-    def test_adapter_shares_workspace_manager_and_wires_mention_wake_and_shutdown(self):
-        woken = []
-        adapter = PolytokenSwarmAdapter(
-            workspace_path=str(self.test_dir),
-            swarm_id="s1",
-            in_process_spawner=lambda spec: woken.append(spec),
-        )
-        self.assertEqual(
-            adapter.workspace_manager.worktrees_dir,
-            adapter.worker_runner.workspace_manager.worktrees_dir,
-        )
-
-        # Add a worker without running a subprocess, then mention it from coordinator
-        adapter.board_manager.add_member("parser", role="worker", phase="RUNNING")
-        adapter.board_manager.post_message(agent="coordinator", text="@parser please check")
-        self.assertEqual(len(woken), 1)
-        self.assertEqual(woken[0]["name"], "parser")
-        self.assertIn("exit", woken[0]["initial_input"])
-        self.assertNotIn("wait for messages when you have nothing", woken[0]["initial_input"])
-
-        # Spawn a real subprocess and verify shutdown() terminates it
-        cmd = [sys.executable, "-c", "import time; time.sleep(10)"]
-        adapter.worker_runner.worker_cmd_template = cmd
-        adapter.worker_runner.in_process_spawner = None
-        adapter.board_manager.add_member("subw", role="worker", phase="RUNNING")
-        res = adapter.worker_runner.spawn_or_wake("subw", "run", brief_seq=2)
-        self.assertTrue(res["spawned"])
-        self.assertTrue(adapter.worker_runner.is_running("subw"))
-        adapter.shutdown()
-        self.assertFalse(adapter.worker_runner.is_running("subw"))
 
 
 class TestWorkspaceManager(unittest.TestCase):

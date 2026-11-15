@@ -28,7 +28,7 @@ import sys
 from typing import Any, Dict, Optional
 
 from .board_manager import BoardManager
-from .mcp_server import _validate_tool_arguments
+from .tool_defs import validate_tool_arguments
 from .model_hook import resolve_swarm_dir
 from .swarm_tools import SwarmToolHandlers
 from .worker_runner import WorkerProcessManager
@@ -41,15 +41,15 @@ def _error(message: str) -> Dict[str, Any]:
 
 
 def create_bridge_runtime(swarm_dir: Optional[str] = None) -> SwarmToolHandlers:
-    """Build the handler stack the same way the MCP server does."""
+    """Build the handler stack from the shared tool definitions."""
     resolved = resolve_swarm_dir(swarm_dir)
     worker_runner = WorkerProcessManager(swarm_dir=resolved)
 
     bm_holder: Dict[str, BoardManager] = {}
 
     def _on_member_mentioned(target_name: str, entry: Dict[str, Any]):
-        # Same wake-on-mention behavior as the MCP server's runtime: spawn or
-        # wake the mentioned worker unless it is coordinator/delegated/killed.
+        # Wake-on-mention: spawn or wake the mentioned worker unless it is
+        # coordinator/delegated/killed.
         if target_name == "coordinator" or entry.get("kind") == "brief":
             return
         bm_inst = bm_holder.get("bm")
@@ -151,10 +151,10 @@ def main(argv=None) -> int:
         return 1
 
     try:
-        # Same argument gate the MCP server applies before dispatch, so the
-        # plugin path rejects malformed calls by construction rather than by
-        # whatever each handler happens to check.
-        if not _validate_tool_arguments(tool, args):
+        # Same argument gate validate_tool_arguments applies before dispatch,
+        # so the plugin path rejects malformed calls by construction rather
+        # than by whatever each handler happens to check.
+        if not validate_tool_arguments(tool, args):
             print(json.dumps(_error(f"Invalid arguments for tool {tool!r}")))
             return 1
         handlers = create_bridge_runtime(swarm_dir)

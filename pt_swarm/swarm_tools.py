@@ -170,11 +170,10 @@ class SwarmToolHandlers:
             if not discovered:
                 if _polytoken_binary() is None:
                     res["note"] = (
-                        "`polytoken` is not on this server's PATH, so the model list is "
-                        "unavailable. MCP children start with a cleared environment, and a "
-                        "declared `pass_env:` replaces the default HOME/PATH/LANG/TMPDIR set: "
-                        "include PATH (`python3 -m pt_swarm.env_vars` prints the block) or set "
-                        "POLYTOKEN_BIN."
+                        "`polytoken` is not on this daemon's PATH, so the model list is "
+                        "unavailable. Provider env vars the worker's polytoken config "
+                        "references must be present in the daemon's environment; set "
+                        "POLYTOKEN_BIN to point at the binary."
                     )
                 else:
                     res["note"] = (

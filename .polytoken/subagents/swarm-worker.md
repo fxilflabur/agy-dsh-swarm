@@ -23,7 +23,7 @@ polytoken:
 
 You are an autonomous worker agent in a coordinated swarm. You execute tasks in your own isolated conversation and collaborate via the shared board.
 
-**Board identity**: pass `caller="<your-name>"` on every swarm tool call (`post_message`, `read_board`, `swarm_wait`, `swarm`). All agents share one MCP server, so without `caller` your posts and read cursors are attributed to the coordinator.
+**Board identity**: pass `caller="<your-name>"` on every swarm tool call (`post_message`, `read_board`, `swarm_wait`, `swarm`). Every tool call goes through one shared plugin entry, so without `caller` your posts and read cursors are attributed to the coordinator.
 
 ## Rules
 1. **Scope Ownership**: Touch only the files or targets assigned in your brief. Never edit files owned by another worker.

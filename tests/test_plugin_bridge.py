@@ -225,7 +225,7 @@ class TestPluginBridgeRoundTrip(unittest.TestCase):
         self.assertEqual(result["result"]["title"], payload["title"])
 
     def test_schema_invalid_arguments_rejected_before_dispatch(self):
-        # The bridge applies the MCP server's argument gate: wrong-typed or
+        # The bridge applies the argument gate from tool_defs: wrong-typed or
         # unknown args are rejected by construction, not left to handlers.
         for bad_args in (
             {"action": "status", "bogus": 1},  # unknown key
@@ -250,6 +250,58 @@ class TestPluginBridgeRoundTrip(unittest.TestCase):
         self.assertEqual(code, 1)
         result = json.loads(out.getvalue())
         self.assertFalse(result["ok"])
+
+
+class TestBridgeMentionExecutionIsolation(unittest.TestCase):
+    """A mention must not spawn a member that another executor already owns.
+
+    ``create_bridge_runtime`` binds the wake-on-mention callback to the
+    ``WorkerProcessManager`` it constructs, and the callback closes over that
+    local rather than reading ``handlers.worker_runner``. The manager is
+    therefore patched before the runtime exists -- replacing it afterwards
+    would leave the callback holding the real one and the assertions below
+    would pass no matter what the callback did.
+    """
+
+    def setUp(self):
+        self._tmp = TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.swarm_dir = Path(self._tmp.name) / "swarm"
+
+    def _runtime(self):
+        runner = mock.Mock()
+        runner.is_running.return_value = False
+        with mock.patch.object(plugin_bridge, "WorkerProcessManager", return_value=runner):
+            handlers = plugin_bridge.create_bridge_runtime(str(self.swarm_dir))
+        return handlers, runner
+
+    def test_delegated_member_is_not_spawned_on_mention(self):
+        handlers, runner = self._runtime()
+        handlers.bm.add_member("del1", role="worker", phase="delegated")
+
+        handlers.bm.post_message("coordinator", "@del1 please check")
+
+        runner.spawn_or_wake.assert_not_called()
+
+    def test_bound_member_is_not_spawned_on_mention(self):
+        handlers, runner = self._runtime()
+        handlers.bm.add_member("alive", role="worker")
+        self.assertTrue(handlers.bm.bind_member("alive", "job-1", "running"))
+
+        handlers.bm.post_message("coordinator", "@alive please check")
+
+        runner.spawn_or_wake.assert_not_called()
+
+    def test_working_member_is_spawned_on_mention(self):
+        # add_member defaults to phase="delegated", so a member the bridge is
+        # expected to wake must be added explicitly as "working".
+        handlers, runner = self._runtime()
+        handlers.bm.add_member("spawnme", role="worker", phase="working")
+
+        handlers.bm.post_message("coordinator", "@spawnme hi")
+
+        runner.spawn_or_wake.assert_called_once()
+        self.assertEqual(runner.spawn_or_wake.call_args.kwargs["name"], "spawnme")
 
 
 class TestPluginBridgeErrors(unittest.TestCase):

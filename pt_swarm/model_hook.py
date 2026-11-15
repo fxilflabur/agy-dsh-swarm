@@ -1,9 +1,10 @@
-"""Hook handler that records the active session model for the swarm server.
+"""Hook handler that records the active session model for the swarm engine.
 
-Polytoken sets ``POLYTOKEN_MODEL_NAME`` for hook handlers, but MCP stdio children
-start with a cleared environment and never see it. A hook writing the name into the
-swarm directory is how the server learns which model the session is running -- which
-is what makes ``model="session"`` resolve to something real.
+Polytoken sets ``POLYTOKEN_MODEL_NAME`` for hook handlers. The bridge process that
+serves tool calls is a separate process, so the hook persists the name into the swarm
+directory; reading it back from there is how the board and the worker runner learn
+which model the session is running -- which is what makes ``model="session"`` resolve
+to something real.
 
 Wire it into ``hooks.json`` on ``session_start`` and ``pre_user_prompt`` so a model
 switch mid-session is picked up:

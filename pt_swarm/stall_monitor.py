@@ -44,7 +44,7 @@ class SwarmStallMonitor:
         try:
             self.check_for_stall()
         except Exception as e:
-            # stdout carries the JSON-RPC stream; diagnostics must not corrupt it.
+            # stdout carries the bridge's single JSON result line; diagnostics must not corrupt it.
             print(f"[StallMonitor Error]: {e}", file=sys.stderr)
 
     def check_for_stall(self):

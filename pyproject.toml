@@ -5,13 +5,13 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "pt-swarm"
 version = "1.0.0"
-description = "Unofficial port of the Antigravity Native Swarm skill, MCP server, tools, and UI for the Polytoken harness."
+description = "Unofficial port of the Antigravity Native Swarm skill, tools, and UI for the Polytoken harness."
 readme = "README.md"
 requires-python = ">=3.9"
 license = "MIT"
 license-files = ["LICENSE"]
 authors = [{ name = "theflukeman" }]
-keywords = ["swarm", "multi-agent", "polytoken", "mcp", "orchestration", "collaboration"]
+keywords = ["swarm", "multi-agent", "polytoken", "orchestration", "collaboration"]
 classifiers = [
     "Development Status :: 4 - Beta",
     "Intended Audience :: Developers",
@@ -23,7 +23,6 @@ classifiers = [
 dependencies = []
 
 [project.scripts]
-pt-swarm-mcp = "pt_swarm.mcp_server:main"
 pt-swarm-cli = "pt_swarm.cli:main"
 pt-swarm-plugin-bridge = "pt_swarm.plugin_bridge:main"
 
@@ -32,6 +31,5 @@ include = ["pt_swarm*"]
 
 [tool.setuptools.package-data]
 pt_swarm = [
-    "agent_definitions/*.md",
     "tool_schemas/*.json",
 ]

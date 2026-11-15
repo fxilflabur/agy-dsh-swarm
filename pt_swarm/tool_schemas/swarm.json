@@ -80,7 +80,7 @@
     },
     "caller": {
       "type": "string",
-      "description": "Optional caller roster name override when sharing a single MCP server."
+      "description": "Optional caller roster name override; each tool call carries the caller explicitly."
     }
   },
   "required": ["action"],

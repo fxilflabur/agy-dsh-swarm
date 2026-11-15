@@ -114,10 +114,10 @@ class TestPluginManifest(unittest.TestCase):
         return match.group(1)
 
 
-class TestNoMcpToolNameReferences(unittest.TestCase):
-    """Shipped definitions must use plugin tool names, not MCP server names."""
+class TestNoLegacyServerToolNameReferences(unittest.TestCase):
+    """Shipped definitions must use plugin tool names, not the retired server-prefixed names."""
 
-    def test_no_mcp_swarm_references_in_top_level_definitions(self):
+    def test_no_legacy_tool_names_in_top_level_definitions(self):
         for tree in ("subagents", "skills"):
             for path in sorted((ROOT / tree).rglob("*")):
                 if not path.is_file():
@@ -129,7 +129,7 @@ class TestNoMcpToolNameReferences(unittest.TestCase):
                     f"{path.relative_to(ROOT)} still references mcp__swarm__ tool names",
                 )
 
-    def test_no_mcp_swarm_references_in_polytoken_copies(self):
+    def test_no_legacy_tool_names_in_polytoken_copies(self):
         local = ROOT / ".polytoken"
         for tree in ("subagents", "skills"):
             for path in sorted((local / tree).rglob("*")):
