@@ -1,5 +1,7 @@
 # Porting Manifest: Antigravity Swarm to Polytoken
 
+> **2026-11-15 — historical document.** The standalone MCP stdio transport described below was removed. The package now ships a single Polytoken plugin path: the plugin in `plugin/` reaches the Python engine through `pt_swarm/plugin_bridge.py`. Treat the manifest below as a record of how the port was originally built, not as a description of the current entry points.
+
 This document details the provenance of all components in this package, distinguishing between assets directly adapted/copied from Google Antigravity and components that were reverse-engineered and rebuilt for Polytoken.
 
 All runtime Python code lives in the single `pt_swarm/` package so that a global install owns exactly one top-level import name.
