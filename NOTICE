@@ -49,7 +49,10 @@ The MIT license applies to, among other things:
 
   pt_swarm/          board engine, MCP server, worker supervisor,
                             workspace isolation, stall monitor, adapter, CLI,
-                            tool schemas, and agent prompts
+                            plugin bridge, tool schemas, and agent prompts
+  plugin/            Polytoken plugin package: manifest, TypeScript tool/hook
+                            handlers, vendored framework shim, and resource
+                            copies of subagents/ and skills/
   sidecar_ui/sidecar_sdk/   standalone shim that lets the dashboard run
                             outside Antigravity
   tests/                    Python and Node test suites and fixtures

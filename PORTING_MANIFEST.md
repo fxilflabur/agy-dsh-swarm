@@ -31,6 +31,7 @@ All runtime Python code lives in the single `pt_swarm/` package so that a global
 | **`pt_swarm/mcp_server.py`** | **Rebuilt / Authored** | *Antigravity internal tool RPC* | Native MCP stdio server exposing `swarm`, `post_message`, `read_board`, `swarm_wait`; negotiates protocol versions and keeps diagnostics off stdout. |
 | **`subagents/*.md`, `.polytoken/`** | **Rebuilt / Authored** | *Antigravity internal agent personas* | Polytoken-native subagent definitions (`polytoken:` frontmatter) and `.polytoken/config.yaml`. |
 | **`pt_swarm/harness_adapter.py`** | **Rebuilt / Authored** | *New integration layer* | Adapter classes that instantiate harness threads when `swarm(action="add")` is invoked. |
+| **`plugin/`** | **Rebuilt / Authored** | *New Polytoken plugin package* | Installs the swarm as a single `.pt-plugin`: WASM tool handlers (`src/index.ts`, Extism JS PDK) bridge through `pt_swarm.plugin_bridge` to the unchanged Python engine; plugin hooks run `pt_swarm.model_hook`; `resources/` ships `subagents/` and `skills/`. `vendor/plugin-framework/` is a minimal stand-in for the unpublished `@polytoken/plugin-framework` npm package. |
 
 ---
 
@@ -79,4 +80,4 @@ To ensure behavioral fidelity, a live Antigravity swarm session was executed and
   - `post_message` verified to return exact payload: `{"status": "posted", "seq": N}`.
   - `read_board` verified to return: `{"messages": [...], "head": <int>}` with message objects preserving `kind: "brief"`, `request_id`, and `time: "YYYY-MM-DD HH:MM:SS"`.
   - `swarm_wait` verified to return string response: `"Waiting for a message that calls on you by name, or on @all posted after #N."`.
-- **Automated Tests**: Python tests are discovered with `python3 -m unittest discover -s tests -v`; Node.js dashboard tests run with `node --test tests/test_sidecar_ui.mjs`. The suites cover board and roster behavior, worker processes, workspace isolation, stall monitoring, CLI output, schema parity, packaging, environment/model selection, and the sidecar UI.
+- **Automated Tests**: Python tests are discovered with `python3 -m unittest discover -s tests -v`; Node.js dashboard and plugin-shim tests run with `node --test tests/test_sidecar_ui.mjs tests/test_plugin_shim.mjs`. The suites cover board and roster behavior, worker processes, workspace isolation, stall monitoring, CLI output, schema parity, packaging, environment/model selection, the sidecar UI, and the plugin bridge/shim contracts.

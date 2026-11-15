@@ -17,12 +17,14 @@ Guidance for AI coding agents working in **pt-swarm**.
   - `stall_monitor.py` — `SwarmStallMonitor` detecting unaddressed posts and unanswered `@mentions`.
   - `harness_adapter.py` — `PolytokenSwarmAdapter` integrating board, worker runner, workspace manager, and stall monitor.
   - `cli.py` — Terminal board & roster viewer (`--swarm-dir`, `--status`, `--watch`).
+  - `plugin_bridge.py` — CLI bridge (`python3 -m pt_swarm.plugin_bridge <tool>`; args as base64 on argv from the plugin path or raw JSON on stdin for tests/manual use; one stdout JSON line) the Polytoken plugin tools call; wraps `SwarmToolHandlers` unchanged.
   - `agent_definitions/*.md` — Role prompts loaded by the adapter.
   - `tool_schemas/*.json` — JSON Schemas (Draft 2020-12) for the 4 MCP tools.
+- `plugin/` — Polytoken plugin package (`polytoken.plugin.json` manifest, `src/index.ts` tool/hook handlers on the Extism JS PDK, `vendor/plugin-framework/` vendored framework shim, `resources/` copies of `subagents/` and `skills/`). Build with `polytoken plugin-dev build --project plugin && polytoken plugin-dev pack --project plugin --out dist/pt-swarm.pt-plugin`. The shim vendors `@polytoken/plugin-framework` (unpublished on npm; swap to the npm package when it ships).
 - `sidecar_ui/` — Node.js ES-module web dashboard (`main.mjs`, `channels.mjs`, `app.js`, `hive.js`, `sidecar_sdk/`).
 - `schemas/` — On-disk format specs (`board_jsonl.md`, `members_json.md`, `view_json.md`).
 - `subagents/`, `skills/`, `.polytoken/` — Role prompts, subagent manifests, and Polytoken config.
-- `tests/` — Python `unittest` suites (discover with `python3 -m unittest discover -s tests -v`) and Node.js tests (`node --test tests/test_sidecar_ui.mjs`).
+- `tests/` — Python `unittest` suites (discover with `python3 -m unittest discover -s tests -v`) and Node.js tests (`node --test tests/test_sidecar_ui.mjs tests/test_plugin_shim.mjs`).
 
 Do not reintroduce top-level `tools/` or `mcp_server.py` modules: they collide with unrelated packages when installed globally.
 
@@ -41,6 +43,9 @@ python3 -m unittest discover -s tests -v
 
 # Node.js sidecar UI & channel logic suite
 node --test tests/test_sidecar_ui.mjs
+
+# Plugin shim envelope/payload contract suite
+node --test tests/test_plugin_shim.mjs
 ```
 
 Use `python3`; some systems have no `python` alias.
@@ -55,7 +60,7 @@ Use `python3`; some systems have no `python` alias.
 - **Worker Spawning**: When `polytoken` is available, the default worker command is `polytoken exec --model {model} {prompt}`; unresolved model and its flag are omitted. A bare `polytoken` starts the TUI, which exits immediately without a TTY. `spawn_or_wake()` must verify the child survived `spawn_grace_seconds` and report `spawned: false` with the exit code otherwise.
 - **PID Tracking**: `<swarm_dir>/pids/<name>.pid` stores JSON `{"pid": N, "start": "<marker>"}`. On Linux the marker comes from `/proc/<pid>/stat` so a recycled PID is not mistaken for a live worker. Plain-integer contents are still accepted for older state.
 - **Cross-Process Workers**: `WorkerProcessManager` tracks PIDs on disk so separate `mcp_server.py` processes do not spawn duplicate workers. Always close `log_fh` in the parent process after `subprocess.Popen`.
-- **Schema Parity**: Keep `pt_swarm/mcp_server.py` (`TOOLS`), `pt_swarm/tool_schemas/*.json`, `pt_swarm/swarm_tools.py`, and `schemas/*.md` in sync (`test_tool_schemas_match_mcp_server_tools` enforces schema/MCP parity).
+- **Schema Parity**: Keep `pt_swarm/mcp_server.py` (`TOOLS`), `pt_swarm/tool_schemas/*.json`, `pt_swarm/swarm_tools.py`, `schemas/*.md`, and the plugin manifest's `tools[].input_schema` (`plugin/polytoken.plugin.json`) in sync (`test_tool_schemas_match_mcp_server_tools` and `tests/test_plugin_definitions.py` enforce schema/MCP/plugin parity). `plugin/resources/` and `.polytoken/` hold byte-identical copies of the top-level `subagents/` and `skills/` trees (the sources of record); edit the top-level files, then re-copy (`tests/test_plugin_definitions.py` enforces this).
 - **Model List**: `swarm(action="models")` must report models discovered from `polytoken models --format json` (via the injectable `model_lister` in tests), never a hardcoded provider list.
 - **Model Resolution**: A member's `model` is a *request*, resolved by `pt_swarm/model_selection.py` before any spawn — `default`/unset is the role tier, `session` is the model the Polytoken session is running, `full`/`mini`/`nano` are tier aliases, anything else passes through (model name, `name(level)`, `@mg:<group>`). Never hand the `default` sentinel to `polytoken exec --model` (it is rejected), and do not set `POLYTOKEN_MODEL` (not a variable Polytoken reads): the model travels on the command line via the `{model}` template placeholder, which is dropped together with its `--model` flag when nothing resolved.
 - **Provider env vars**: Never hardcode a provider name, variable, or credential in config, docs, or tests — installs differ. Derive the names from the user's own polytoken config with `pt_swarm/env_vars.py` (`referenced_env_names()`), which both the spawn-failure hint and `python3 -m pt_swarm.env_vars` use. `.polytoken/config.yaml` and `.polytoken/hooks.json` are environment-local and gitignored; `.polytoken/config.example.yaml` is the tracked template.

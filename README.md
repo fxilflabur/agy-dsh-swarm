@@ -23,7 +23,7 @@ pt-swarm/
 ├── MANIFEST.in                    # Source distribution contents
 ├── package.json                   # npm manifest (dashboard binary)
 ├── pyproject.toml                 # Python package & CLI entrypoints
-├── plugin.json                    # Antigravity/Polytoken plugin descriptor
+├── plugin.json                    # Antigravity upstream plugin descriptor (legacy/attribution only — the live Polytoken manifest is plugin/polytoken.plugin.json)
 ├── assets/
 │   └── logo.svg
 ├── pt_swarm/               # The single installed package
@@ -36,13 +36,18 @@ pt-swarm/
 │   ├── stall_monitor.py           # Deadlock and unaddressed-post detection
 │   ├── harness_adapter.py         # Glue between a harness agent loop and the board
 │   ├── cli.py                     # Terminal board & roster viewer
-│   ├── config.example.json
 │   ├── env_vars.py                # Config-derived environment variable helper
 │   ├── model_selection.py         # Model request resolution
 │   ├── model_hook.py              # Session model hook
+│   ├── plugin_bridge.py           # CLI bridge used by the Polytoken plugin tools
 │   ├── agent_definitions/         # Role prompts (coordinator, worker, monitor, narrator)
 │   └── tool_schemas/              # JSON Schemas for function calling
-├── skills/                        # Skill runbooks
+├── plugin/                        # Polytoken plugin package (tools, hooks, resources)
+│   ├── polytoken.plugin.json      # Plugin manifest (capabilities, tools, config schema)
+│   ├── src/index.ts               # Tool + hook handlers (Extism JS PDK)
+│   ├── vendor/plugin-framework/   # Vendored framework shim (unpublished npm package)
+│   └── resources/                 # Copies of subagents/ and skills/ shipped as plugin resources
+├── skills/                        # Skill runbooks (source of record)
 │   ├── native_swarm/SKILL.md
 │   ├── swarm_monitor/SKILL.md
 │   └── swarm_narrator/SKILL.md
@@ -58,18 +63,21 @@ pt-swarm/
 ├── sidecar_ui/                    # Real-time Web dashboard (Node.js + HTML)
 │   ├── main.mjs, channels.mjs, app.js, hive.js, index.html
 │   └── sidecar_sdk/index.mjs      # Standalone shim for the host sidecar SDK
-└── tests/                         # Python unittest & Node.js test suites
+├── tests/                         # Python unittest & Node.js test suites
     ├── test_board.py
     ├── test_adapter.py
     ├── test_cli_and_schemas.py
+    ├── test_plugin_bridge.py
+    ├── test_plugin_definitions.py
     ├── test_tool_protocol.py
     ├── test_env_vars.py
     ├── test_model_selection.py
     ├── test_worker_review.py
+    ├── test_plugin_shim.mjs
     └── test_sidecar_ui.mjs
 ```
 
-Everything the runtime needs is inside `pt_swarm/`, so an installed copy is self-contained. `skills/`, `subagents/`, and `.polytoken/` are copied into Polytoken's configuration directories, not imported.
+Everything the runtime needs is inside `pt_swarm/`, so an installed copy is self-contained. `plugin/resources/` holds byte-identical copies of the top-level `subagents/` and `skills/` trees (the sources of record) so the plugin package ships them; a test fails if the copies drift. `.polytoken/` holds the project-local copies Polytoken auto-discovers from this repo root; they carry the same content and are covered by the same parity tests.
 
 ---
 
@@ -109,7 +117,7 @@ On a timer, it detects unaddressed posts and unanswered `@mentions`, then tags t
 The dashboard visualizes the live board feed, the member roster and states, the @mention graph, and narrator overview cards from `view.json`.
 
 ### Board identity (important)
-All agents in a workspace share **one** MCP server entry, so every tool call accepts a `caller` roster name and the MCP server's own `POLYTOKEN_AGENT_NAME` is only a default. The worker prompt and the spawn prompt both instruct workers to pass `caller="<name>"`; without it, a worker's posts and read cursors are attributed to the coordinator. The coordinator's identity comes from its MCP `env`.
+All agents in a workspace share one swarm entry point, so every tool call accepts a `caller` roster name. On the plugin path there is no persistent server process — each tool call carries its `caller` explicitly and the bridge defaults to `POLYTOKEN_AGENT_NAME` or `coordinator`. On the MCP path the caller defaults to the server's own `POLYTOKEN_AGENT_NAME`. The worker prompt and the spawn prompt both instruct workers to pass `caller="<name>"`; without it, a worker's posts and read cursors are attributed to the coordinator.
 
 ---
 
@@ -132,11 +140,21 @@ is the selector the process launches with. `polytoken exec` rejects the `default
 `--model` at all. `swarm(action="models")` lists the models this install can run and
 repeats these rules under `selection`.
 
-MCP stdio children start with a cleared environment, so the swarm server cannot see which
-model the session is running. A hook records it instead: `python3 -m pt_swarm.model_hook`
-writes `POLYTOKEN_MODEL_NAME` into `<swarm_dir>/session_model.json`. `hooks.json` is
-environment-local (it is gitignored here), so add the block to `.polytoken/hooks.json` in
-the project or to `~/.config/polytoken/hooks.json` for a global install:
+MCP stdio children start with a cleared environment, so the MCP swarm server cannot see which
+model the session is running. The plugin path records it instead: the plugin's
+`session_start` and `pre_user_prompt` hooks (exports `polytoken_hook_session_start` /
+`polytoken_hook_pre_user_prompt`) run `python3 -m pt_swarm.model_hook`, which writes
+`POLYTOKEN_MODEL_NAME` into `<swarm_dir>/session_model.json`.
+
+> **Note (polytoken 0.9.8):** whether the plugin hook's shell environment carries
+> `POLYTOKEN_MODEL_NAME` could not be verified live — the plugin runtime crashes the
+> polytoken daemon on macOS (see `docs/POLYTOKEN_SIGKILL_BUG_REPORT.md`). If the variable is
+> absent, the hook is a harmless no-op and `session` falls back to the role tier.
+
+On the MCP path (non-Polytoken harnesses aside, Polytoken sessions served over MCP), the
+hook must be wired manually: `hooks.json` is environment-local (gitignored), so add the
+block to `.polytoken/hooks.json` in the project or to `~/.config/polytoken/hooks.json`
+for a global install:
 
 ```json
 [
@@ -176,14 +194,98 @@ coordinator_prompt = adapter.load_system_prompt("coordinator")
 
 ---
 
-## Installation & Setup
+## Installation & Setup (Polytoken plugin path)
 
-### Option A: Single Project (Workspace-Local)
+The Polytoken integration ships as a single installable plugin package, `plugin/`, which
+provides the four swarm tools as plugin tools (`plugin__pt-swarm__swarm`, `…__post_message`,
+`…__read_board`, `…__swarm_wait`), records the session model via plugin hooks, and ships the
+subagent manifests and skills as plugin resources. No `mcp_servers:` block and no manual
+copying are needed.
 
-1. **In this repository**: copy the example config first — `cp .polytoken/config.example.yaml .polytoken/config.yaml`. That file is environment-local and gitignored, because its env values differ per install. Polytoken then auto-discovers `.polytoken/config.yaml`, `.polytoken/subagents/`, and `.polytoken/skills/` out of the box, and the server runs as `python3 -m pt_swarm.mcp_server`.
+### Plugin architecture
+
+```
+model ──▶ plugin tool (WASM, plugin/src/index.ts)
+             │  serializes input JSON, base64-encodes it on the bridge command line
+             ▼
+         host shell capability (polytoken_plugin_shell_exec)
+             │  python3 -m pt_swarm.plugin_bridge <tool> --args-base64 <b64>
+             ▼
+         pt_swarm.plugin_bridge ──▶ SwarmToolHandlers ──▶ BoardManager
+             │  one JSON line on stdout
+             ▼
+         plugin tool parses and returns ok/err envelope to the model
+```
+
+All board logic (file locking, cursors, wake modes, worker supervision) stays in the
+tested Python engine; the WASM layer is a thin bridge. The bridge also accepts raw JSON
+arguments on stdin (used by tests and manual invocation). Because plugin `shell` runs in
+the daemon's environment, the cleared-environment/`pass_env` plumbing the MCP path needs
+does not apply here.
+
+### 1. Build toolchain (one-time)
+
+```bash
+polytoken plugin-dev doctor        # lists missing tools
+npm install -g esbuild@0.25.11     # JS PDK bundler
+brew install binaryen              # wasm-opt / wasm-merge
+# extism-js: pinned download from https://github.com/extism/js-pdk/releases (v1.7.0)
+polytoken plugin-dev doctor        # must exit 0 (version warnings are fine)
+```
+
+### 2. Build, pack, verify, install
+
+```bash
+cd plugin
+polytoken plugin-dev build --project .
+polytoken plugin-dev pack --project . --out dist/pt-swarm.pt-plugin
+polytoken plugin-dev verify dist/pt-swarm.pt-plugin
+polytoken plugin-dev install dist/pt-swarm.pt-plugin
+```
+
+The package is unsigned (built locally), so `plugin_trust.allow_unsigned_local = true` in
+`~/.config/polytoken/config.toml` is required, and the plugin's capabilities (`shell`,
+`emit_message`) are approved interactively on first load. `polytoken plugin list` shows
+the installed package and its resource counts; `/reload` picks up a rebuilt package.
+
+### 3. Per-project setup
+
+The plugin resolves the swarm directory the same way the MCP path does:
+`plugins.pt-swarm.swarm_dir` in the plugin config (optional) → `POLYTOKEN_SWARM_DIR` →
+`<project>/.swarm/default`. A session creates the directory lazily on first use, so no
+config file is required. Set `plugins.pt-swarm.python` if the bridge must run under a
+specific interpreter (default `python3`).
+
+`pt_swarm` must be importable by that interpreter — `pip install --user .` (see the MCP
+path below) or `pip install -e .` from a checkout.
+
+### 4. Subagents & skills
+
+The plugin ships `subagents/` and `skills/` as plugin resources (referenced via
+`plugin+pt-swarm://<path>`). Whether Polytoken auto-loads plugin resources as session
+subagents/skills is not yet verified live (blocked by the polytoken 0.9.8 plugin-runtime
+crash, see `docs/POLYTOKEN_SIGKILL_BUG_REPORT.md`), so this repository also keeps the
+project-local `.polytoken/subagents/` and `.polytoken/skills/` copies, which Polytoken
+auto-discovers from the repo root and which carry `plugin__pt-swarm__*` tool references.
+A parity test keeps both copies byte-identical to the top-level sources.
+
+### 5. Uninstall
+
+```bash
+polytoken plugin-dev remove pt-swarm        # or delete the .pt-plugin from the project's plugins dir, then /reload
+pip uninstall pt-swarm                       # if the Python engine was installed for the bridge
+```
+
+---
+
+## Installation & Setup (MCP path — for non-Polytoken harnesses)
+
+The MCP stdio server remains for harnesses that speak MCP but have no plugin system.
+
+1. **In this repository (Polytoken, MCP fallback)**: copy the example config first — `cp .polytoken/config.example.yaml .polytoken/config.yaml`. That file is environment-local and gitignored, because its env values differ per install. Polytoken then auto-discovers `.polytoken/config.yaml`, `.polytoken/subagents/`, and `.polytoken/skills/` out of the box, and the server runs as `python3 -m pt_swarm.mcp_server`.
 2. **In another project**: Install the package (`pip install /path/to/pt-swarm`) and copy this repository's `.polytoken/` into that project's root, renaming `config.example.yaml` to `config.yaml` and updating `command`/`args` to `pt-swarm-mcp` (or keep `python3 -m pt_swarm.mcp_server` with the package installed).
 
-### Option B: Global Installation (Available in Any Project)
+### Global Installation (Available in Any Project)
 
 1. **Install the Python package & CLI entrypoints**:
    ```bash
@@ -194,7 +296,7 @@ coordinator_prompt = adapter.load_system_prompt("coordinator")
    # `--user` keeps the install in ~/.local and leaves the interpreter's own
    # site-packages untouched.
    ```
-   This registers `pt-swarm-mcp` (`pt_swarm.mcp_server:main`) and `pt-swarm-cli` (`pt_swarm.cli:main`) on your `PATH`, and installs the role prompts, tool schemas, and example config inside the package.
+   This registers `pt-swarm-mcp` (`pt_swarm.mcp_server:main`), `pt-swarm-cli` (`pt_swarm.cli:main`), and `pt-swarm-plugin-bridge` (`pt_swarm.plugin_bridge:main`) on your `PATH`, and installs the role prompts and tool schemas inside the package.
 
 2. **Add the MCP server to your global Polytoken config** (`~/.config/polytoken/config.yaml`):
    ```yaml
@@ -229,13 +331,14 @@ coordinator_prompt = adapter.load_system_prompt("coordinator")
    ```
    It reads the config files Polytoken would read (`$POLYTOKEN_CONFIG`, then `$XDG_CONFIG_HOME/polytoken/config.yaml`, then `./.polytoken/config.yaml`) and prints every `$VAR`/`${VAR}` they reference. **A declared `pass_env:` replaces the default set rather than extending it**, so the block starts with `HOME`, `PATH`, `LANG`, and `TMPDIR` — dropping `PATH` leaves the child unable to find `polytoken` at all, which shows up as an empty model list and `spawned: false` with `mode: unconfigured`. A spawn that fails this way reports the exit code, the log tail, and a hint naming the variables it derived.
 
-4. **Copy subagents & skills globally** (prefer copying over symlinking so the global setup survives moving or deleting this checkout):
+4. **Install the subagents & skills globally** (manual copy — the MCP path has no installer):
+
+   Polytoken discovers global definitions in `$XDG_CONFIG_HOME/polytoken/subagents/` and `$XDG_CONFIG_HOME/polytoken/skills/` (usually `~/.config/polytoken/...`). If the harness is Polytoken, prefer the plugin path at the top — it ships these as plugin resources with no copying. The manifests' `polytoken.tools` lists reference the plugin tool names (`plugin__pt-swarm__*`), which resolve when the plugin is installed; the MCP tool names live in `pt_swarm/mcp_server.py` and `pt_swarm/tool_schemas/` and are unaffected:
    ```bash
    mkdir -p ~/.config/polytoken/subagents ~/.config/polytoken/skills
    cp subagents/*.md ~/.config/polytoken/subagents/
    cp -r skills/* ~/.config/polytoken/skills/
    ```
-   Polytoken discovers global definitions in `$XDG_CONFIG_HOME/polytoken/subagents/` and `$XDG_CONFIG_HOME/polytoken/skills/` (usually `~/.config/polytoken/...`). Keep the MCP server named `swarm` so the `mcp__swarm__*` tool references in the subagent manifests resolve.
 
 5. **Install the Web UI globally** (optional):
    ```bash
@@ -264,6 +367,9 @@ coordinator_prompt = adapter.load_system_prompt("coordinator")
 
 7. **Uninstall**:
    ```bash
+   # plugin path: remove the installed package, then /reload
+   rm -f ~/.config/polytoken/plugins/pt-swarm.pt-plugin   # or the project's plugins dir
+   # MCP path:
    pip uninstall pt-swarm
    npm uninstall -g --prefix ~/.local pt-swarm
    rm -rf ~/.config/polytoken/skills/{native_swarm,swarm_monitor,swarm_narrator}
@@ -288,9 +394,9 @@ POLYTOKEN_SWARM_DIR=./.swarm/default node sidecar_ui/main.mjs
 
 # Run all tests (Python unittest discovery and Node.js test runner).
 # The Python packaging regression builds an sdist; install its build requirement first:
-python3 -m pip install 'setuptools>=68.0'
+python3 -m pip install 'setuptools>=77.0'
 python3 -m unittest discover -s tests -v
-node --test tests/test_sidecar_ui.mjs
+node --test tests/test_sidecar_ui.mjs tests/test_plugin_shim.mjs
 ```
 
 Notes:

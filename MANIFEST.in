@@ -4,7 +4,10 @@ recursive-include assets *
 include .polytoken/config.example.yaml
 recursive-include .polytoken *.md
 recursive-include schemas *.md
-recursive-include subagents *.md
-recursive-include skills *.md
+recursive-include subagents *.md *.svg
+recursive-include skills *.md *.svg
+recursive-include plugin *.ts *.js *.json *.md *.svg
+recursive-exclude plugin/dist *
+recursive-exclude plugin/node_modules *
 recursive-include tests *.py *.mjs *.json *.jsonl
-recursive-include sidecar_ui *.mjs *.js *.html *.css *.json *.md *.svg
+recursive-include sidecar_ui *.mjs *.js *.html *.css *.json *.md
