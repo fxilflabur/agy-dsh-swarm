@@ -401,7 +401,7 @@ POLYTOKEN_SWARM_DIR=./.swarm/default node sidecar_ui/main.mjs
 # The Python packaging regression builds an sdist; install its build requirement first:
 python3 -m pip install 'setuptools>=77.0'
 python3 -m unittest discover -s tests -v
-node --test tests/test_sidecar_ui.mjs tests/test_plugin_shim.mjs
+node --test tests/test_sidecar_ui.mjs tests/test_sidecar_frontend_review.mjs tests/test_plugin_shim.mjs
 ```
 
 Notes:

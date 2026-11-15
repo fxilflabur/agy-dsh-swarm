@@ -24,7 +24,7 @@ Guidance for AI coding agents working in **pt-swarm**.
 - `sidecar_ui/` — Node.js ES-module web dashboard (`main.mjs`, `channels.mjs`, `app.js`, `hive.js`, `sidecar_sdk/`).
 - `schemas/` — On-disk format specs (`board_jsonl.md`, `members_json.md`, `view_json.md`).
 - `subagents/`, `skills/`, `.polytoken/` — Role prompts, subagent manifests, and Polytoken config.
-- `tests/` — Python `unittest` suites (discover with `python3 -m unittest discover -s tests -v`) and Node.js tests (`node --test tests/test_sidecar_ui.mjs tests/test_plugin_shim.mjs`).
+- `tests/` — Python `unittest` suites (discover with `python3 -m unittest discover -s tests -v`) and Node.js tests (`node --test tests/test_sidecar_ui.mjs tests/test_sidecar_frontend_review.mjs tests/test_plugin_shim.mjs`).
 
 Do not reintroduce top-level `tools/` or `mcp_server.py` modules: they collide with unrelated packages when installed globally.
 
@@ -43,6 +43,9 @@ python3 -m unittest discover -s tests -v
 
 # Node.js sidecar UI & channel logic suite
 node --test tests/test_sidecar_ui.mjs
+
+# Sidecar front-end review regression suite
+node --test tests/test_sidecar_frontend_review.mjs
 
 # Plugin shim envelope/payload contract suite
 node --test tests/test_plugin_shim.mjs
