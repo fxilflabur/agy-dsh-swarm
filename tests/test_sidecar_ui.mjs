@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync, realpathSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, sep } from 'node:path';
 import { request as httpRequest } from 'node:http';
 
 test('sidecar_ui resolves directSwarmDir only for its members and accepts coordinator id', async () => {
@@ -243,4 +243,64 @@ test('a channel mention is judged by the channel state as of its own message', a
     memberView('verifier', 'worker', ['main', 'qa'], quiet, quietRegistry).visible,
     [true, true, true, true, false],
   );
+});
+
+test('canonicalFile confines to the resolved root, symlinked components included', async () => {
+  process.env.SIDECAR_NO_LISTEN = '1';
+  const { canonicalFile } = await import('../sidecar_ui/main.mjs');
+  const root = mkdtempSync(join(tmpdir(), 'swarm-canonical-'));
+  try {
+    // The root is compared as resolved, not as spelled: on macOS tmpdir() is
+    // under /var, a symlink to /private/var, so a file created here resolves
+    // to a path that never string-prefixes the root the caller passed in.
+    const directDir = join(root, 'direct');
+    mkdirSync(directDir, { recursive: true });
+    const directFile = join(directDir, 'shot.png');
+    writeFileSync(directFile, 'png');
+    assert.equal(canonicalFile(directFile, directDir), realpathSync(directFile));
+    // Callers pass the root with a trailing separator; both spellings agree.
+    assert.equal(canonicalFile(directFile, directDir + sep), realpathSync(directFile));
+
+    // A root that is itself a symlink accepts files reached through it, and
+    // still accepts them by their real path.
+    const realDir = join(root, 'real');
+    mkdirSync(realDir, { recursive: true });
+    const linkedDir = join(root, 'linked');
+    let haveSymlink = true;
+    try {
+      symlinkSync(realDir, linkedDir, 'dir');
+    } catch {
+      haveSymlink = false; // Windows without symlink privilege
+    }
+    if (haveSymlink) {
+      const linkedFile = join(realDir, 'frame.png');
+      writeFileSync(linkedFile, 'png');
+      assert.equal(canonicalFile(linkedFile, linkedDir), realpathSync(linkedFile));
+      assert.equal(canonicalFile(join(linkedDir, 'frame.png'), linkedDir), realpathSync(linkedFile));
+    }
+
+    // Containment is a path boundary, not a string prefix: a sibling whose name
+    // merely starts with the root's is outside it.
+    const prefixDir = join(root, 'directish');
+    mkdirSync(prefixDir, { recursive: true });
+    const prefixFile = join(prefixDir, 'shot.png');
+    writeFileSync(prefixFile, 'png');
+    assert.equal(canonicalFile(prefixFile, directDir), null);
+
+    // Traversal is refused even when the target exists.
+    const escapeFile = join(root, 'escape.png');
+    writeFileSync(escapeFile, 'png');
+    assert.equal(canonicalFile(join(directDir, '..', 'escape.png'), directDir), null);
+
+    // A missing file and a directory are not servable files.
+    assert.equal(canonicalFile(join(directDir, 'missing.png'), directDir), null);
+    assert.equal(canonicalFile(join(directDir, 'sub'), directDir), null);
+    mkdirSync(join(directDir, 'sub'), { recursive: true });
+    assert.equal(canonicalFile(join(directDir, 'sub'), directDir), null);
+
+    // A root that does not exist resolves to nothing rather than throwing.
+    assert.equal(canonicalFile(directFile, join(root, 'nope')), null);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });

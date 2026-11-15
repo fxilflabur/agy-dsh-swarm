@@ -17,9 +17,154 @@ import time
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 
+try:  # ctypes ships with CPython, but never let an import failure break the server.
+    import ctypes
+    import ctypes.util
+except Exception:  # pragma: no cover - defensive
+    ctypes = None  # type: ignore[assignment]
+
 from .model_selection import read_session_model, resolve_model
 from .workspace_manager import WorkspaceManager
 from .board_manager import _CrossProcessLock
+
+# `proc_pidinfo(pid, PROC_PIDTBSDINFO, ...)` fills a `struct proc_bsdinfo`.
+# The layout below is the 136-byte macOS definition; the start time is the
+# process's boot-relative creation stamp, so a recycled PID cannot match it.
+_PROC_PIDTBSDINFO = 3
+
+if ctypes is not None:
+
+    class _ProcBsdInfo(ctypes.Structure):
+        _fields_ = [
+            ("pbi_flags", ctypes.c_uint32),
+            ("pbi_status", ctypes.c_uint32),
+            ("pbi_xstatus", ctypes.c_uint32),
+            ("pbi_pid", ctypes.c_uint32),
+            ("pbi_ppid", ctypes.c_uint32),
+            ("pbi_uid", ctypes.c_uint32),
+            ("pbi_gid", ctypes.c_uint32),
+            ("pbi_ruid", ctypes.c_uint32),
+            ("pbi_rgid", ctypes.c_uint32),
+            ("pbi_svuid", ctypes.c_uint32),
+            ("pbi_svgid", ctypes.c_uint32),
+            ("rfu_1", ctypes.c_uint32),
+            ("pbi_comm", ctypes.c_char * 16),
+            ("pbi_name", ctypes.c_char * 32),
+            ("pbi_nfiles", ctypes.c_uint32),
+            ("pbi_pgid", ctypes.c_uint32),
+            ("pbi_pjobc", ctypes.c_uint32),
+            ("e_tdev", ctypes.c_uint32),
+            ("e_tpgid", ctypes.c_uint32),
+            ("pbi_nice", ctypes.c_int32),
+            ("pbi_start_tvsec", ctypes.c_uint64),
+            ("pbi_start_tvusec", ctypes.c_uint64),
+        ]
+
+    _PROC_BSDINFO_SIZE = ctypes.sizeof(_ProcBsdInfo)
+else:  # pragma: no cover - defensive
+    _ProcBsdInfo = None  # type: ignore[assignment]
+    _PROC_BSDINFO_SIZE = 0
+
+_libproc: Any = None
+_libproc_resolved = False
+
+
+def _load_libproc() -> Any:
+    """Load macOS libproc once; return None when it is unavailable."""
+    global _libproc, _libproc_resolved
+    if _libproc_resolved:
+        return _libproc
+    _libproc_resolved = True
+    if ctypes is None:
+        return None
+    candidates = []
+    try:
+        candidates.append(ctypes.util.find_library("proc"))
+    except Exception:  # pragma: no cover - defensive
+        pass
+    candidates.append("/usr/lib/libproc.dylib")
+    for candidate in candidates:
+        if not candidate:
+            continue
+        try:
+            lib = ctypes.CDLL(candidate)
+        except OSError:
+            continue
+        try:
+            lib.proc_pidinfo.restype = ctypes.c_int
+            lib.proc_pidinfo.argtypes = [
+                ctypes.c_int,
+                ctypes.c_int,
+                ctypes.c_uint64,
+                ctypes.c_void_p,
+                ctypes.c_int,
+            ]
+        except AttributeError:  # pragma: no cover - defensive
+            continue
+        _libproc = lib
+        break
+    return _libproc
+
+
+def _darwin_start_marker(pid: int) -> Optional[str]:
+    lib = _load_libproc()
+    if lib is None or _ProcBsdInfo is None:
+        return None
+    info = _ProcBsdInfo()
+    try:
+        written = lib.proc_pidinfo(
+            pid, _PROC_PIDTBSDINFO, 0, ctypes.byref(info), _PROC_BSDINFO_SIZE
+        )
+    except Exception:  # pragma: no cover - defensive
+        return None
+    # A short (or zero) result means the kernel has no BSD info for this pid:
+    # it is gone, a zombie, or not visible to us. Never guess a marker.
+    if written != _PROC_BSDINFO_SIZE:
+        return None
+    return f"{info.pbi_start_tvsec}.{info.pbi_start_tvusec}"
+
+
+def _windows_start_marker(pid: int) -> Optional[str]:
+    import ctypes as _ctypes
+
+    PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+    kernel32 = _ctypes.windll.kernel32
+    # A HANDLE is pointer-sized, so declare the signatures instead of letting
+    # ctypes default to c_int and truncate the handle on 64-bit Windows.
+    kernel32.OpenProcess.restype = _ctypes.c_void_p
+    kernel32.OpenProcess.argtypes = [_ctypes.c_uint32, _ctypes.c_int, _ctypes.c_uint32]
+    kernel32.GetProcessTimes.restype = _ctypes.c_int
+    kernel32.GetProcessTimes.argtypes = [
+        _ctypes.c_void_p,
+        _ctypes.c_void_p,
+        _ctypes.c_void_p,
+        _ctypes.c_void_p,
+        _ctypes.c_void_p,
+    ]
+    kernel32.CloseHandle.restype = _ctypes.c_int
+    kernel32.CloseHandle.argtypes = [_ctypes.c_void_p]
+    handle = kernel32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
+    if not handle:
+        return None
+    try:
+        # FILETIME is two DWORDs; a 64-bit value has the same layout and the
+        # creation stamp is all we need, so read it as one integer.
+        creation = _ctypes.c_uint64()
+        exited = _ctypes.c_uint64()
+        kernel_time = _ctypes.c_uint64()
+        user_time = _ctypes.c_uint64()
+        ok = kernel32.GetProcessTimes(
+            handle,
+            _ctypes.byref(creation),
+            _ctypes.byref(exited),
+            _ctypes.byref(kernel_time),
+            _ctypes.byref(user_time),
+        )
+        if not ok:
+            return None
+        return str(creation.value)
+    finally:
+        kernel32.CloseHandle(handle)
 
 
 def _is_pid_alive(pid: int) -> bool:
@@ -43,27 +188,41 @@ def _is_pid_alive(pid: int) -> bool:
     try:
         os.kill(pid, 0)
         return True
+    except PermissionError:
+        # EPERM: the process exists but belongs to another user. It is alive,
+        # just not ours to probe -- reporting it dead would let a caller treat
+        # an unrelated process as a confirmed kill.
+        return True
     except OSError:
         return False
 
 
 def _process_start_marker(pid: int) -> Optional[str]:
     """Return a per-boot process start marker, so recycled PIDs are not mistaken for workers."""
-    if not sys.platform.startswith("linux"):
+    if pid <= 0:
         return None
-    try:
-        stat = Path(f"/proc/{pid}/stat").read_text(encoding="utf-8", errors="replace")
-    except OSError:
-        return None
-    # `comm` can contain spaces and parens, so parse the fields after the last ')'.
-    fields = stat.rsplit(")", 1)[-1].split()
-    # Overall field 22 is the process start time; the first field after ')'
-    # is overall field 3 (state).
-    return fields[19] if len(fields) >= 20 else None
+    if sys.platform.startswith("linux"):
+        try:
+            stat = Path(f"/proc/{pid}/stat").read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            return None
+        # `comm` can contain spaces and parens, so parse the fields after the last ')'.
+        fields = stat.rsplit(")", 1)[-1].split()
+        # Overall field 22 is the process start time; the first field after ')'
+        # is overall field 3 (state).
+        return fields[19] if len(fields) >= 20 else None
+    if sys.platform == "darwin":
+        return _darwin_start_marker(pid)
+    if sys.platform == "win32":
+        try:
+            return _windows_start_marker(pid)
+        except Exception:  # pragma: no cover - defensive
+            return None
+    return None
 
 
 def _process_state(pid: int) -> Optional[str]:
-    """Return Linux process state from /proc, including zombie state."""
+    """Return process state, including zombie state, where the platform exposes it."""
     if not sys.platform.startswith("linux"):
         return None
     try:
@@ -72,6 +231,21 @@ def _process_state(pid: int) -> Optional[str]:
         return None
     fields = stat.rsplit(")", 1)[-1].split()
     return fields[0] if fields else None
+
+
+def _is_zombie(pid: int) -> bool:
+    """Report a process that has exited but has not been reaped by its parent.
+
+    A zombie still answers `os.kill(pid, 0)`, so without this check a terminated
+    child would never look dead to its supervisor. Linux exposes the state in
+    /proc; on macOS the kernel stops serving BSD info for the process.
+    """
+    state = _process_state(pid)
+    if state is not None:
+        return state == "Z"
+    if sys.platform == "darwin":
+        return _darwin_start_marker(pid) is None
+    return False
 
 
 class WorkerProcessManager:
@@ -219,13 +393,14 @@ class WorkerProcessManager:
             if entry is not None:
                 pid, recorded_start = entry[:2]
                 if _is_pid_alive(pid):
-                    current_start = _process_start_marker(pid)
-                    state = _process_state(pid)
-                    # Linux workers must have a verifiable marker and not be zombies.
-                    if sys.platform.startswith("linux"):
-                        if recorded_start and current_start == recorded_start and state != "Z":
-                            return True
-                    elif recorded_start is None or not current_start or recorded_start == current_start:
+                    # Identity must be positively re-verified: a PID whose start
+                    # marker is missing on either side, or no longer matches, is
+                    # a recycled PID or an unreadable one, not our worker.
+                    if (
+                        recorded_start is not None
+                        and _process_start_marker(pid) == recorded_start
+                        and not _is_zombie(pid)
+                    ):
                         return True
                 # A liveness probe is observational only: another process may
                 # have atomically replaced this entry with a new worker's PID.
@@ -415,25 +590,24 @@ class WorkerProcessManager:
                     pid = pid_entry[0]
                     alive = _is_pid_alive(pid)
                     current_start = _process_start_marker(pid)
-                    state = _process_state(pid)
-                    valid_identity = (
-                        pid_entry[1] is not None and current_start == pid_entry[1]
-                        if sys.platform.startswith("linux")
-                        else pid_entry[1] is None or not current_start or current_start == pid_entry[1]
-                    )
+                    # Signal only a positively verified identity. A recorded
+                    # marker that cannot be re-verified, or a platform that
+                    # cannot produce one, must fail closed: the PID may belong
+                    # to an unrelated process that reused a dead worker's PID.
+                    valid_identity = pid_entry[1] is not None and current_start == pid_entry[1]
                     if not alive:
                         confirmed = True
-                    elif valid_identity and state != "Z":
+                    elif valid_identity and not _is_zombie(pid):
                         try:
                             os.kill(pid, signal.SIGTERM)
                         except OSError:
                             pass
                         deadline = time.monotonic() + 3.0
                         while time.monotonic() < deadline and _is_pid_alive(pid):
-                            if sys.platform.startswith("linux") and _process_state(pid) == "Z":
+                            if _is_zombie(pid):
                                 break
                             time.sleep(0.05)
-                        confirmed = not _is_pid_alive(pid) or _process_state(pid) == "Z"
+                        confirmed = not _is_pid_alive(pid) or _is_zombie(pid)
             except (OSError, subprocess.SubprocessError):
                 confirmed = False
             if confirmed:

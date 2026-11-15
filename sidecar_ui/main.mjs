@@ -725,8 +725,16 @@ function canonicalFile(target, root) {
   if (process.platform === 'win32' ? /[%\0]/.test(target) : /[%\0\\]/.test(target)) return null;
   if (target.split(/[\\/]/).some((seg) => seg === '.' || seg === '..')) return null;
   try {
+    // Resolve the root too: a root spelled through a symlink (macOS /var ->
+    // /private/var, or any symlinked ancestor) never string-prefixes the
+    // resolved target, so comparing one resolved path to one raw path rejects
+    // legitimate files. Containment is a path boundary, not a string prefix:
+    // "/foo" must not admit "/foobar/x". Callers pass the root both with and
+    // without a trailing separator, so normalize it.
     const real = realpathSync(target);
-    return real.startsWith(root) && statSync(real).isFile() ? real : null;
+    const realRoot = realpathSync(root);
+    const base = realRoot.endsWith(sep) ? realRoot : realRoot + sep;
+    return (real === realRoot || real.startsWith(base)) && statSync(real).isFile() ? real : null;
   } catch {
     return null;
   }

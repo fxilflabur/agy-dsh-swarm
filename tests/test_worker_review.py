@@ -2,6 +2,7 @@
 
 import json
 import os
+import subprocess
 import sys
 import tempfile
 import time
@@ -14,7 +15,7 @@ def _spawn_worker(swarm_dir, workspace_root, cmd, result_queue):
     manager = WorkerProcessManager(swarm_dir, workspace_root, cmd, spawn_grace_seconds=0)
     result_queue.put(manager.spawn_or_wake("same", "work")["spawned"])
 
-from pt_swarm.worker_runner import WorkerProcessManager
+from pt_swarm.worker_runner import WorkerProcessManager, _process_start_marker
 from pt_swarm.board_manager import BoardManager
 from pt_swarm.swarm_tools import SwarmToolHandlers
 from pt_swarm.stall_monitor import SwarmStallMonitor
@@ -130,9 +131,69 @@ class CrossProcessSpawnTests(unittest.TestCase):
             swarm_dir = root / "swarm"
             mgr = WorkerProcessManager(swarm_dir, root, [sys.executable, "-c", "pass"])
             path = mgr._pid_file("stuck")
+            # A recorded marker that cannot be re-verified must never authorize a
+            # signal: this pid names the test runner itself, so a manager that
+            # trusts an unverifiable identity would SIGTERM its own test process.
             path.write_text(json.dumps({"pid": os.getpid(), "start": "not-this-process"}))
             with patch.object(mgr.workspace_manager, "cleanup_workspace") as cleanup:
                 self.assertFalse(mgr.kill_worker("stuck", workspace_mode="share"))
+                self.assertTrue(path.exists())
+                cleanup.assert_not_called()
+
+    def test_unverified_pid_is_never_signalled(self):
+        # A pid file naming a live process whose recorded start marker does not
+        # match is a recycled PID, not our worker. Signalling it would kill an
+        # unrelated process, so the kill must fail closed on every platform.
+        victim = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
+        try:
+            time.sleep(0.2)  # let the victim's own start marker settle
+            with tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                mgr = WorkerProcessManager(root / "swarm", root, [sys.executable, "-c", "pass"])
+                path = mgr._pid_file("impostor")
+                path.write_text(json.dumps({"pid": victim.pid, "start": "not-this-process"}))
+                self.assertFalse(mgr.kill_worker("impostor"))
+                self.assertIsNone(victim.poll())
+                self.assertFalse(mgr.is_running("impostor"))
+                self.assertTrue(path.exists())
+        finally:
+            victim.kill()
+            victim.wait(timeout=10)
+
+    def test_verified_live_worker_is_killed(self):
+        # The fail-closed rule must not disable killing: a worker whose recorded
+        # marker still matches its process is terminated and confirmed dead.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            mgr = WorkerProcessManager(
+                root / "swarm", root, [sys.executable, "-c", "import time; time.sleep(30)"],
+                spawn_grace_seconds=0,
+            )
+            result = mgr.spawn_or_wake("worker", "work")
+            self.assertTrue(result["spawned"])
+            pid = result["pid"]
+            self.assertTrue(mgr.is_running("worker"))
+            self.assertIsNotNone(_process_start_marker(pid))
+            self.assertTrue(mgr.kill_worker("worker"))
+            self.assertFalse(mgr._pid_file("worker").exists())
+            self.assertFalse(mgr.is_running("worker"))
+
+    def test_unprobeable_pid_is_not_reported_as_a_confirmed_kill(self):
+        # `os.kill(pid, 0)` raises EPERM for a live process owned by another
+        # user, so treating every OSError as "dead" reports a confirmed kill for
+        # a process we never signalled -- and then drops its pid file and
+        # workspace. An unprobeable PID must fail closed instead.
+        if os.name == "nt":
+            self.skipTest("EPERM liveness probing is POSIX-specific")
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            mgr = WorkerProcessManager(root / "swarm", root, [sys.executable, "-c", "pass"])
+            path = mgr._pid_file("otheruser")
+            path.write_text(json.dumps({"pid": 424242, "start": "whatever"}))
+            with patch(
+                "pt_swarm.worker_runner.os.kill", side_effect=PermissionError(1, "Operation not permitted")
+            ), patch.object(mgr.workspace_manager, "cleanup_workspace") as cleanup:
+                self.assertFalse(mgr.kill_worker("otheruser"))
                 self.assertTrue(path.exists())
                 cleanup.assert_not_called()
 
