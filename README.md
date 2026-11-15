@@ -16,7 +16,12 @@ It enables multiple autonomous AI agents to work in parallel on separated tasks,
 pt-swarm/
 ├── README.md                      # Architecture guide & integration instructions
 ├── AGENTS.md                      # AI agent guidance, invariants, and TDD commands
-├── PORTING_MANIFEST.md            # Detailed provenance (rebuilt vs adapted breakdown)
+├── docs/                          # Provenance, specs, and review history
+│   ├── PORTING_MANIFEST.md        # Detailed provenance (rebuilt vs adapted breakdown)
+│   ├── SPEC_NATIVE_SUBAGENTS.md   # Native-subagent design spec
+│   ├── REVIEW_FINDINGS.md         # Code review findings ledger
+│   ├── REVIEW_REMEDIATION.md      # Findings disposition ledger
+│   └── POLYTOKEN_SIGKILL_BUG_REPORT.md  # polytoken 0.9.8 macOS plugin-runtime crash report
 ├── .gitignore
 ├── LICENSE                        # MIT
 ├── NOTICE                         # Third-party provenance and terms
@@ -83,7 +88,7 @@ Everything the runtime needs is inside `pt_swarm/`, so an installed copy is self
 
 ## Porting Provenance (Rebuilt vs. Adapted)
 
-See [**PORTING_MANIFEST.md**](./PORTING_MANIFEST.md) for full technical rationale and architecture mapping.
+See [**PORTING_MANIFEST.md**](./docs/PORTING_MANIFEST.md) for full technical rationale and architecture mapping.
 
 * **Adapted Verbatim from Antigravity**:
   * Skill runbooks: `skills/native_swarm/SKILL.md`, `skills/swarm_monitor/SKILL.md`, `skills/swarm_narrator/SKILL.md`

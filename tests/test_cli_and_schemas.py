@@ -217,7 +217,7 @@ class TestCliAndSchemas(unittest.TestCase):
             "plugin.json",
             "assets/logo.svg",
             "README.md",
-            "PORTING_MANIFEST.md",
+            "docs/PORTING_MANIFEST.md",
             "AGENTS.md",
         )
         missing = [f"{top}/{path}" for path in required if f"{top}/{path}" not in shipped]
