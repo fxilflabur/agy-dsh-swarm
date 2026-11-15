@@ -1,0 +1,13 @@
+{
+  "name": "pt-swarm-plugin",
+  "private": true,
+  "type": "commonjs",
+  "version": "1.0.0",
+  "scripts": {
+    "test": "node --test ../tests/test_plugin_shim.mjs"
+  },
+  "dependencies": {
+    "@extism/js-pdk": "1.1.1",
+    "@polytoken/plugin-framework": "file:./vendor/plugin-framework"
+  }
+}

@@ -1,0 +1,215 @@
+{
+  "name": "pt-swarm",
+  "version": "1.0.0",
+  "description": "Native swarm orchestration for Polytoken: board, workers, channels, and live dashboard, served through four plugin tools backed by the pt-swarm Python engine.",
+  "capabilities": [
+    "shell",
+    "emit_message"
+  ],
+  "tools": [
+    {
+      "name": "swarm",
+      "description": "Swarm management: status, models, add, bind, model, kill, title, and channel actions.",
+      "input_schema": {
+        "title": "swarm",
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": ["status", "models", "add", "bind", "model", "kill", "title", "channel"],
+            "description": "Action to perform: status, models, add, bind, model, kill, title, or channel."
+          },
+          "name": {
+            "type": "string",
+            "description": "Roster name of the worker (short, lowercase, no spaces)."
+          },
+          "brief": {
+            "type": "string",
+            "description": "The worker's assignment for add: what it owns and what done looks like. Posted publicly on the board as @<name> <brief>."
+          },
+          "mode": {
+            "type": "string",
+            "enum": ["delegated"],
+            "description": "Force coordinator-mediated subagent delegation for add."
+          },
+          "job_id": {
+            "type": "string",
+            "description": "Harness background job handle for bind action."
+          },
+          "state": {
+            "type": "string",
+            "enum": ["running", "done", "failed"],
+            "description": "Latest harness job state for bind action."
+          },
+          "model": {
+            "type": "string",
+            "description": "Model to run this member on. Unset, 'default', or 'auto' means its role tier: workers and verifiers get the full tier, the monitor and narrator the mini tier. Also accepts a model name, a name(level) variant, a @mg:<group> reference, or the aliases full, mini, nano, and session."
+          },
+          "workspace": {
+            "type": "string",
+            "enum": ["inherit", "share", "branch"],
+            "default": "inherit",
+            "description": "Workspace isolation mode: inherit shares parent directory, share gives an isolated worktree, branch creates an isolated clone."
+          },
+          "fork": {
+            "type": "string",
+            "description": "Optional roster name of an existing member (or 'coordinator') whose conversation history this worker forks from."
+          },
+          "n": {
+            "type": "integer",
+            "description": "Number of homogeneous copies to spawn (<name>-1 through <name>-<n>)."
+          },
+          "tasks": {
+            "type": "array",
+            "items": { "type": "string" },
+            "description": "Per-worker slice targets for sharded groups (<name>-1 through <name>-<len>)."
+          },
+          "title": {
+            "type": "string",
+            "description": "A short descriptive title for the swarm."
+          },
+          "channels": {
+            "type": "array",
+            "items": { "type": "string" },
+            "description": "Initial channels to subscribe the new worker to."
+          },
+          "channel": {
+            "type": "string",
+            "description": "Target channel for channel operation."
+          },
+          "op": {
+            "type": "string",
+            "enum": ["create", "list", "subscribe", "unsubscribe", "archive"],
+            "description": "Operation for channel action."
+          },
+          "topic": {
+            "type": "string",
+            "description": "Topic description for channel creation."
+          },
+          "all": {
+            "type": "boolean",
+            "description": "For models: list all available models."
+          },
+          "caller": {
+            "type": "string",
+            "description": "Optional caller roster name override when sharing a single MCP server."
+          }
+        },
+        "required": ["action"],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "post_message",
+      "description": "Post a message to the swarm board; @<name>, @all, and @#channel addressing supported.",
+      "input_schema": {
+        "title": "post_message",
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "description": "The message body. Use @<name> to address specific members, @all to broadcast, or @#channel to address a channel."
+          },
+          "channel": {
+            "type": "string",
+            "description": "Optional channel to post to. Defaults to main or the sender's primary channel."
+          },
+          "caller": {
+            "type": "string",
+            "description": "Optional caller roster name override."
+          }
+        },
+        "required": ["text"],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "read_board",
+      "description": "Read messages from the swarm board since a sequence number, or member status.",
+      "input_schema": {
+        "title": "read_board",
+        "type": "object",
+        "properties": {
+          "since": {
+            "type": "integer",
+            "default": 0,
+            "description": "Return messages posted after this sequence number. Set to 0 to read from beginning."
+          },
+          "limit": {
+            "type": "integer",
+            "default": 100,
+            "description": "Maximum number of messages to return in this read.",
+            "minimum": 1
+          },
+          "seqs": {
+            "type": "array",
+            "items": { "type": "integer" },
+            "description": "Return exactly these messages by sequence number, ignoring since and limit."
+          },
+          "channel": {
+            "type": "string",
+            "description": "Optional channel filter. Reads only channels visible to the caller; '*' is treated as no explicit channel filter."
+          },
+          "status": {
+            "type": "boolean",
+            "default": false,
+            "description": "When true, returns the status of all members (wake_mode, wait_since, last_read_seq, state) instead of messages."
+          },
+          "caller": {
+            "type": "string",
+            "description": "Optional caller roster name override."
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "swarm_wait",
+      "description": "Block until a new board message wakes the caller (mentions-only by default), or timeout.",
+      "input_schema": {
+        "title": "swarm_wait",
+        "type": "object",
+        "properties": {
+          "since": {
+            "type": "integer",
+            "description": "Highest message sequence number the caller has actually seen/processed."
+          },
+          "mentions_only": {
+            "type": "boolean",
+            "default": true,
+            "description": "If true, wake only when mentioned directly (@<name>), via @all, or via member's channel. If false, wake on any post."
+          },
+          "timeout_seconds": {
+            "type": "integer",
+            "default": 300,
+            "description": "Maximum seconds to wait before waking automatically."
+          },
+          "caller": {
+            "type": "string",
+            "description": "Optional caller roster name override."
+          }
+        },
+        "required": ["since"],
+        "additionalProperties": false
+      }
+    }
+  ],
+  "config_schema": {
+    "type": "object",
+    "properties": {
+      "swarm_dir": {
+        "type": "string",
+        "description": "Explicit swarm directory. Default: $POLYTOKEN_SWARM_DIR, then <project>/.swarm/default."
+      },
+      "python": {
+        "type": "string",
+        "default": "python3",
+        "description": "Python interpreter used to run the pt_swarm plugin bridge."
+      }
+    },
+    "additionalProperties": false
+  },
+  "lifecycle": {
+    "persist_across_clear": true
+  }
+}

@@ -1,0 +1,9 @@
+{
+  "name": "@polytoken/plugin-framework",
+  "version": "0.0.0-vendored",
+  "description": "Vendored minimal shim of the unpublished @polytoken/plugin-framework package (envelope helpers + host capability wrappers). Swap for the published npm package when available.",
+  "main": "index.js",
+  "types": "index.d.ts",
+  "license": "MIT",
+  "private": true
+}
