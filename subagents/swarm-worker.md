@@ -3,10 +3,10 @@ name: swarm-worker
 description: Autonomous worker executing tasks in a parallel swarm with peer-to-peer reporting via the shared board.
 polytoken:
   tools:
-    - mcp__swarm__swarm
-    - mcp__swarm__post_message
-    - mcp__swarm__read_board
-    - mcp__swarm__swarm_wait
+    - plugin__pt-swarm__swarm
+    - plugin__pt-swarm__post_message
+    - plugin__pt-swarm__read_board
+    - plugin__pt-swarm__swarm_wait
     - file_read
     - file_write
     - file_edit_search_replace

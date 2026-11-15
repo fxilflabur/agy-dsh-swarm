@@ -3,9 +3,9 @@ name: swarm-monitor
 description: Background stall monitor that detects deadlocks, cycles, and unaddressed messages on the swarm board.
 polytoken:
   tools:
-    - mcp__swarm__post_message
-    - mcp__swarm__read_board
-    - mcp__swarm__swarm_wait
+    - plugin__pt-swarm__post_message
+    - plugin__pt-swarm__read_board
+    - plugin__pt-swarm__swarm_wait
 ---
 
 # Swarm Stall Monitor

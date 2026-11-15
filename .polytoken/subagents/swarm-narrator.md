@@ -3,8 +3,8 @@ name: swarm-narrator
 description: Background observer updating the real-time visual Overview (view.json) of the swarm.
 polytoken:
   tools:
-    - mcp__swarm__read_board
-    - mcp__swarm__swarm_wait
+    - plugin__pt-swarm__read_board
+    - plugin__pt-swarm__swarm_wait
 ---
 
 # Swarm Narrator

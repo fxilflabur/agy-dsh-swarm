@@ -123,7 +123,7 @@ Unknown member, unknown state, or empty `job_id` → a validation error, never a
 ### Subagent definition
 
 `subagents/swarm-worker.md` must grant the tools a member needs to *do* work — file read/write/edit,
-grep, glob, shell, todo — plus the four `mcp__swarm__*` board tools. A native member that can only
+grep, glob, shell, todo — plus the four `plugin__pt-swarm__*` board tools (or `mcp__swarm__*` when the swarm is served over MCP to a non-Polytoken harness). A native member that can only
 post is the same failure in a different costume: the first attempt at this review produced ten
 members that could not open a file. Definition must keep passing
 `polytoken validate subagent swarm-worker`.

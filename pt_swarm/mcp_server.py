@@ -19,6 +19,7 @@ from .worker_runner import WorkerProcessManager
 TOOLS = [
     {
         "name": "swarm",
+        "title": "swarm",
         "description": "Manage the swarm of agents working on the shared message board.",
         "inputSchema": {
             "type": "object",
@@ -52,7 +53,7 @@ TOOLS = [
                 },
                 "model": {
                     "type": "string",
-                    "description": "Model to run this member on. Unset means its role tier: workers and verifiers get the full tier, the monitor and narrator the mini tier. Also accepts a model name, a name(level) variant, a @mg:<group> reference, or the aliases full, mini, nano, and session.",
+                    "description": "Model to run this member on. Unset, 'default', or 'auto' means its role tier: workers and verifiers get the full tier, the monitor and narrator the mini tier. Also accepts a model name, a name(level) variant, a @mg:<group> reference, or the aliases full, mini, nano, and session.",
                 },
                 "workspace": {
                     "type": "string",
@@ -110,6 +111,7 @@ TOOLS = [
     },
     {
         "name": "post_message",
+        "title": "post_message",
         "description": "Post a message to the shared swarm message board.",
         "inputSchema": {
             "type": "object",
@@ -133,6 +135,7 @@ TOOLS = [
     },
     {
         "name": "read_board",
+        "title": "read_board",
         "description": "Read posts from the shared swarm board or retrieve member states.",
         "inputSchema": {
             "type": "object",
@@ -172,6 +175,7 @@ TOOLS = [
     },
     {
         "name": "swarm_wait",
+        "title": "swarm_wait",
         "description": (
             "Sleep until a new message is posted to the board. "
             "Consumes zero tokens while sleeping."
@@ -341,6 +345,17 @@ def _validate_tool_arguments(tool_name: Any, args: Dict[str, Any]) -> bool:
         }
         if action not in action_fields or (set(args) - {"action", "caller"}) - action_fields[action]:
             return False
+        if tool_name == "swarm_wait":
+            wait_fields = {"since", "mentions_only", "timeout_seconds", "caller"}
+            if set(args) - wait_fields:
+                return False
+            if isinstance(args.get("since"), bool) or (
+                not isinstance(args.get("since"), int) or args.get("since", 0) < 0
+            ):
+                return False
+            ts = args.get("timeout_seconds", 300)
+            if isinstance(ts, bool) or not isinstance(ts, int) or ts < 0:
+                return False
         if action == "title" and (not isinstance(args.get("title"), str) or "title" not in args):
             return False
         if action == "model" and (not isinstance(args.get("model"), str) or "model" not in args):
