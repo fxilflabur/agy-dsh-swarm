@@ -414,3 +414,10 @@ Notes:
 - Use `python3`; many systems do not provide a `python` alias.
 - The dashboard accepts `POLYTOKEN_SWARM_DIR` (direct board directory), `SWARM_CONVERSATION_ID`, `HOST`, and `PORT`. Without `POLYTOKEN_SWARM_DIR` it falls back to `./.swarm/default`.
 - `.polytoken/hooks.json` and `.polytoken/context.py`, if present in a checkout, are environment-local session hooks; they are git-ignored and are not part of the distributable package.
+
+---
+
+## Upstream & Fork Provenance（原仓库说明）
+
+本仓库（[`fxilflabur/agy-dsh-swarm`](https://github.com/fxilflabur/agy-dsh-swarm)）派生（Fork）自开源项目 **[`theflukeman/pt-swarm`](https://github.com/theflukeman/pt-swarm)**（MIT License），在此基础上针对 **Google Antigravity** 与 **DeepSeek Harness (`dsh`)** 统一执行底座进行了插件化与多模型协议适配。感谢原作者在共享消息黑板、跨进程并发锁与工作区隔离上的优秀实现。
+
