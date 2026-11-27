@@ -7,10 +7,20 @@ Handles workspace isolation modes:
 - branch: Creates an isolated git clone.
 """
 
+import os
 import shutil
+import stat
 import subprocess
 from pathlib import Path
 from typing import Optional
+
+
+def _force_remove_readonly(func, path, _exc_info):
+    try:
+        os.chmod(path, stat.S_IWRITE)
+        func(path)
+    except OSError:
+        pass
 
 
 class WorkspaceManager:
@@ -174,7 +184,7 @@ class WorkspaceManager:
                 or merged.returncode != 0
             ):
                 return
-            shutil.rmtree(target_dir, ignore_errors=True)
+            shutil.rmtree(target_dir, onerror=_force_remove_readonly)
         elif target_dir.exists() and mode != "share":
             # Keep fallback copies: without Git metadata, worker changes cannot be checked safely.
             return

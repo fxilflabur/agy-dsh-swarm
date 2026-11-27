@@ -1,0 +1,12 @@
+{
+  "name": "agy-dsh-swarm",
+  "displayName": "DSH Swarm",
+  "version": "0.1.0",
+  "description": "基于 DeepSeek Harness (dsh) 统一执行底座与共享黑板的多 Agent 并行协作 Swarm 插件，支持按成员自由指定 opencode-go 等任意 DSH 模型与 Git Worktree 隔离，并自带右侧实时看板。",
+  "logo": "assets/logo.svg",
+  "suggestedPrompts": [
+    "开启 DSH Swarm：用 kimi-k2.7-code 负责编码，glm-5.3 负责审查验证",
+    "查看当前 DSH Swarm 支持的 opencode-go 模型列表与活跃成员状态",
+    "用 DSH Swarm 启动 3 个并行 flash worker 分片检索并汇总报告"
+  ]
+}

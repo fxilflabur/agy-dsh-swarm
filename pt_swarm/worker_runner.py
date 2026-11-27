@@ -303,6 +303,10 @@ class WorkerProcessManager:
             # A bare `polytoken` starts the TUI, which needs a TTY and exits
             # immediately when spawned as a worker. `exec` is the headless mode.
             return [polytoken_bin, "exec", "--model", "{model}", "{prompt}"]
+        if os.environ.get("DSH_SWARM_ENABLED") == "1":
+            from .dsh_backend import default_dsh_worker_cmd
+
+            return default_dsh_worker_cmd()
         return None
 
     @property
@@ -480,6 +484,10 @@ class WorkerProcessManager:
         env["POLYTOKEN_AGENT_NAME"] = name
         env["POLYTOKEN_AGENT_ROLE"] = role
         env["POLYTOKEN_SWARM_DIR"] = str(self.swarm_dir)
+        repo_root = str(Path(__file__).resolve().parent.parent)
+        existing_py = env.get("PYTHONPATH", "")
+        if repo_root not in existing_py.split(os.pathsep):
+            env["PYTHONPATH"] = f"{repo_root}{os.pathsep}{existing_py}" if existing_py else repo_root
 
         # The model travels on the command line: `polytoken` has no POLYTOKEN_MODEL
         # variable, and `exec --model` is the only way to pin a worker's model.
@@ -487,8 +495,11 @@ class WorkerProcessManager:
             self.worker_cmd_template,
             {
                 "name": name,
+                "role": role,
+                "brief_seq": str(brief_seq),
                 "model": applied_model,
                 "workspace": str(work_dir),
+                "workspace_mode": workspace_mode,
                 "swarm_dir": str(self.swarm_dir),
                 "prompt": initial_input,
             },
@@ -496,6 +507,9 @@ class WorkerProcessManager:
 
         log_path = self.logs_dir / f"{name}.log"
         log_fh = open(log_path, "a", encoding="utf-8")
+        popen_kwargs: Dict[str, Any] = {}
+        if sys.platform == "win32":
+            popen_kwargs["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
         try:
             proc = subprocess.Popen(
                 cmd,
@@ -504,6 +518,7 @@ class WorkerProcessManager:
                 stdin=subprocess.DEVNULL,
                 stdout=log_fh,
                 stderr=subprocess.STDOUT,
+                **popen_kwargs,
             )
             with self._lock:
                 self._processes[name] = proc

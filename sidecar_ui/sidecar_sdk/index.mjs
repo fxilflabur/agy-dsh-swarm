@@ -1,11 +1,12 @@
 /**
- * Standalone Node.js HTTP shim for Antigravity's `sidecar_sdk`.
- * Allows `sidecar_ui/main.mjs` to run directly in any standard Node.js environment.
+ * Hybrid loader for Antigravity's `sidecar_sdk` with a standalone Node HTTP fallback.
+ * Inside Antigravity (`ANTIGRAVITY_SIDECAR_WEB_PORT` set), delegates to the host SDK;
+ * standalone or under `node --test`, uses the built-in loopback HTTP server shim.
  */
 import http from 'node:http';
 import { URL } from 'node:url';
 
-export class Response {
+class StandaloneResponse {
   constructor(body, options = {}) {
     this.body = body;
     this.status = options.status || 200;
@@ -14,7 +15,7 @@ export class Response {
   }
 }
 
-export class SidecarApp {
+class StandaloneSidecarApp {
   constructor() {
     this.config = {
       conversationId:
@@ -27,7 +28,7 @@ export class SidecarApp {
   page(route, handler) {
     this.routes.set(`GET:${route}`, async (data) => {
       const html = await handler(data);
-      return new Response(html, { contentType: 'text/html; charset=utf-8' });
+      return new StandaloneResponse(html, { contentType: 'text/html; charset=utf-8' });
     });
   }
 
@@ -67,7 +68,7 @@ export class SidecarApp {
         const data = Object.fromEntries(parsedUrl.searchParams.entries());
         const out = await handler(data);
 
-        if (out instanceof Response) {
+        if (out instanceof StandaloneResponse) {
           res.writeHead(out.status, {
             'Content-Type': out.contentType,
             ...out.headers,
@@ -93,3 +94,23 @@ export class SidecarApp {
     return server;
   }
 }
+
+let ResolvedSidecarApp = StandaloneSidecarApp;
+let ResolvedResponse = StandaloneResponse;
+
+if (
+  !process.env.SIDECAR_NO_LISTEN &&
+  (process.env.ANTIGRAVITY_SIDECAR_WEB_PORT || process.env.ANTIGRAVITY_EXECUTABLE_DATA_DIR)
+) {
+  try {
+    const hostSdk = await import('sidecar_sdk');
+    if (hostSdk?.SidecarApp && hostSdk?.Response) {
+      ResolvedSidecarApp = hostSdk.SidecarApp;
+      ResolvedResponse = hostSdk.Response;
+    }
+  } catch {
+    // Fall back to standalone shim outside the Antigravity sidecar loader.
+  }
+}
+
+export { ResolvedSidecarApp as SidecarApp, ResolvedResponse as Response };

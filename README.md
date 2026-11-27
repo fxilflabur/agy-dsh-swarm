@@ -1,4 +1,18 @@
-# pt-swarm: Multi-Agent Parallel Collaboration System
+# agy-dsh-swarm (Fork of pt-swarm for Antigravity + DeepSeek Harness)
+
+This repository adapts [`theflukeman/pt-swarm`](https://github.com/theflukeman/pt-swarm) into an **Antigravity Plugin (`agy-dsh-swarm`)** powered by **DeepSeek Harness (`dsh --profile acp-opencode`)** as a unified multi-model execution runtime:
+
+- **Unified DSH Execution Runtime (`pt_swarm/dsh_backend.py`)**: Spawns and resumes persistent `dsh` ACP sessions (`session/new` & `session/resume` with 0 MB idle memory while waiting), automatically discovering all providers and models configured in `~/.dsh/profiles/acp-opencode/cordis.patch.yml` (such as `opencode-go` and `opencode-go-anthropic`).
+- **Stdio MCP Server (`pt_swarm/agy_server.py`)**: Exposes `dswarm`, `dswarm_post`, `dswarm_read`, and `dswarm_wait` to Antigravity without colliding with built-in `swarm` tools, and dynamically attaches worker-scoped board tools to every DSH worker session.
+- **Native Sidecar Live Board (`sidecar_ui/`)**: Renders the real-time board feed, member models, and `@mention` graph directly inside Antigravity's right-hand auxiliary pane (**DSH Swarm**).
+- **One-Command Install**:
+  ```powershell
+  powershell -ExecutionPolicy Bypass -File .\install_agy_plugin.ps1
+  ```
+
+---
+
+## Original Upstream Documentation (`pt-swarm`)
 
 This package is a complete port of the **Antigravity Swarm** architecture, packaged and adapted for the **Polytoken** harness.
 

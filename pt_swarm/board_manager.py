@@ -260,7 +260,7 @@ class BoardManager:
         target = self.sequence_file
         fd, tmp_path = tempfile.mkstemp(dir=str(target.parent), prefix=f".{target.name}.", suffix=".tmp")
         try:
-            with os.fdopen(fd, "w", encoding="ascii") as out:
+            with os.fdopen(fd, "w", encoding="ascii", newline="\n") as out:
                 out.write(f"{value}\n")
                 out.flush()
                 os.fsync(out.fileno())

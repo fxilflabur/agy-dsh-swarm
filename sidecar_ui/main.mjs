@@ -306,6 +306,20 @@ function scanSwarmDirs() {
 
 const listSwarmDirs = () => scanSwarmDirs().list;
 
+function readActiveDshSwarmDir() {
+  if (process.env.POLYTOKEN_SWARM_DIR) return null;
+  const ptrFile =
+    process.env.DSH_SWARM_STATE_FILE ||
+    join(homedir(), '.gemini', 'antigravity', 'plugin_data', 'agy-dsh-swarm', 'active_swarm.json');
+  try {
+    const parsed = JSON.parse(readFileSync(ptrFile, 'utf-8'));
+    if (typeof parsed?.swarm_dir === 'string' && parsed.swarm_dir) {
+      return parsed.swarm_dir;
+    }
+  } catch {}
+  return null;
+}
+
 // Returns {appData, swarm, member, remote}, with swarm null if conv is in no
 // swarm. remote is set (the swarm's anchor) for a remote swarm.
 function resolve(conv) {
@@ -327,6 +341,15 @@ function resolve(conv) {
   // anchored swarms on this host.
   const hit = remoteMemberOf(conv);
   if (hit) return hit;
+  const activeDshDir = readActiveDshSwarmDir();
+  if (activeDshDir && isDirectSwarmDir(activeDshDir)) {
+    const roster = rosterAt(activeDshDir, 'default');
+    return {
+      appData: activeDshDir,
+      swarm: basename(activeDshDir) || 'default',
+      member: memberNamed(roster, conv) || (roster?.members?.coordinator ? 'coordinator' : null),
+    };
+  }
   return { appData: null, swarm: null, member: null };
 }
 
